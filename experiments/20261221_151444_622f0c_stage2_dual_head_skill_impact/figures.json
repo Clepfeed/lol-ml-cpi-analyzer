@@ -1,0 +1,7 @@
+{
+  "stage2_dual_head_skill_impact_score_distribution": "../../reports/figures/02_stage2_clean_and_skill/stage2_dual_head_skill_impact_score_distribution.png",
+  "stage2_dual_head_skill_impact_calibration": "../../reports/figures/02_stage2_clean_and_skill/stage2_dual_head_skill_impact_calibration.png",
+  "stage2_dual_head_skill_impact_split_half": "../../reports/figures/02_stage2_clean_and_skill/stage2_dual_head_skill_impact_split_half.png",
+  "stage2_dual_head_impact_head_top15": "../../reports/figures/02_stage2_clean_and_skill/stage2_dual_head_impact_head_top15.png",
+  "stage2_dual_head_skill_head_top15": "../../reports/figures/02_stage2_clean_and_skill/stage2_dual_head_skill_head_top15.png"
+}

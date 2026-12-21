@@ -303,6 +303,317 @@ LEAKY_REGEXES: tuple[re.Pattern[str], ...] = (
 )
 
 
+# ---------------------------------------------------------------------------
+# Stage 2 clean_individual policy: team / outcome proxies and meta leaks
+# ---------------------------------------------------------------------------
+
+# Columns describing team-level outcome context, final end-of-game totals or
+# match metadata.  They were the source of Stage 1's win-AUC 0.985 /
+# teammate_corr 0.97 artefact and must never enter a clean individual model.
+TEAM_AND_OUTCOME_PROXIES: frozenset[str] = frozenset(
+    {
+        # Team sums / diffs / shares
+        "team_bounties_total",
+        "team_kill_bounties_total",
+        "teammates_bounties_total",
+        "teammates_bounties_with_me",
+        "teammates_bounties_without_me",
+        "team_bounties_with_me",
+        "team_bounties_without_me",
+        "team_objective_bounties_total",
+        "team_kill_bounties_count",
+        "teammates_bounties_with_me_count",
+        "teammates_bounties_without_me_count",
+        "team_gold_diff_at_15",
+        "team_kills_at_15",
+        "team_deaths_at_15",
+        "top_gold_diff_at_15",
+        "jungle_gold_diff_at_15",
+        "mid_gold_diff_at_15",
+        "bottom_gold_diff_at_15",
+        "support_gold_diff_at_15",
+        "team_gold_pct",
+        "team_damage_pct",
+        # Final slots / raw end-of-game totals (normalised versions live in X)
+        "item0",
+        "item1",
+        "item2",
+        "item3",
+        "item4",
+        "item5",
+        "item6",
+        "item7",
+        "kills",
+        "deaths",
+        "assists",
+        "kda",
+        "gold_earned",
+        "cs",
+        "damage_to_champions",
+        "damage_to_turrets",
+        "damage_taken",
+        "damage_self_mitigated",
+        "total_cc_dealt_sec",
+        "time_ccing_others",
+        "vision_score",
+        "wards_placed",
+        "wards_cleared",
+        "control_wards_bought",
+        "gpm",
+        "turret_plates_taken",
+        "opp_turret_plates_taken",
+        # Meta / patch / rune leaks
+        "reached_31m",
+        "queue_id",
+        "duration_seconds",
+        "primary_rune_id",
+        "primary_rune",
+        "champion_id",
+        "summoner_spell_1",
+        "summoner_spell_2",
+        "patch",
+        "game_version",
+        "game_mode",
+        "seed_tier",
+    }
+)
+
+TEAM_AND_OUTCOME_PROXY_REGEXES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"^item[0-7]$"),
+    re.compile(r"bounties.*_count$"),
+    re.compile(r"^(top|jungle|mid|bottom|support)_gold_diff_at_15$"),
+)
+
+CLEAN_INDIVIDUAL_NUMERIC: tuple[str, ...] = (
+    # Efficiency and pace (per-minute / ratios)
+    "cspm",
+    "dpm",
+    "turret_dpm",
+    "dgr",
+    "vision_per_m",
+    "wards_placed_per_m",
+    "wards_cleared_per_m",
+    "control_wards_per_m",
+    "cc_per_m",
+    "mitigated_per_m",
+    "kill_participation_pct",
+    # Discipline and errors (duration-normalised)
+    "deaths_per_30m",
+    "deaths_before_obj_per_30m",
+    "isolated_deaths_per_30m",
+    "solo_deaths_per_30m",
+    "never_died",
+    "first_death_sec_filled",
+    "gold_unspent_at_death_avg",
+    "bounties_given",
+    "bounties_collected",
+    "team_bounties_presence_pct",
+    "has_team_bounties",
+    "deaths_by_enemy_jungler_at_15",
+    # Early individual laning (0-15m)
+    "gold_diff_at_15",
+    "cs_diff_at_15",
+    "level_diff_at_15",
+    "kills_at_15",
+    "deaths_at_15",
+    "assists_at_15",
+    "opp_kills_on_me_at_15",
+    "opp_kills_on_teammates_at_15",
+    "level_6_seconds",
+    "item_1_time_diff_vs_opp_sec",
+    "plates_diff",
+)
+
+CLEAN_INDIVIDUAL_CATEGORICAL: tuple[str, ...] = ("position",)
+CLEAN_INDIVIDUAL_FEATURES: tuple[str, ...] = (
+    *CLEAN_INDIVIDUAL_NUMERIC,
+    *CLEAN_INDIVIDUAL_CATEGORICAL,
+)
+
+# Execution-skill head: absolute execution metrics only (never tier labels,
+# team totals or outcome proxies).  position is the only categorical feature.
+SKILL_HEAD_NUMERIC: tuple[str, ...] = (
+    "cspm",
+    "vision_per_m",
+    "wards_placed_per_m",
+    "wards_cleared_per_m",
+    "control_wards_per_m",
+    "level_6_seconds",
+    "first_death_sec_filled",
+    "never_died",
+    "deaths_per_30m",
+    "isolated_deaths_per_30m",
+    "gold_unspent_at_death_avg",
+    "dpm",
+    "dgr",
+    "team_bounties_presence_pct",
+)
+SKILL_HEAD_CATEGORICAL: tuple[str, ...] = ("position",)
+SKILL_HEAD_FEATURES: tuple[str, ...] = (
+    *SKILL_HEAD_NUMERIC,
+    *SKILL_HEAD_CATEGORICAL,
+)
+
+
+def is_team_or_outcome_proxy(column: Any) -> bool:
+    """True when *column* is excluded from the Stage 2 clean feature set."""
+    name = str(column).strip().lower()
+    if name in TEAM_AND_OUTCOME_PROXIES:
+        return True
+    return any(pattern.search(name) for pattern in TEAM_AND_OUTCOME_PROXY_REGEXES)
+
+
+def find_team_or_outcome_proxies(columns: Iterable[Any]) -> list[str]:
+    """Return all Stage 2 forbidden proxy columns in *columns*."""
+    seen: set[str] = set()
+    found: list[str] = []
+    for column in columns:
+        name = str(column)
+        if name not in seen and is_team_or_outcome_proxy(name):
+            seen.add(name)
+            found.append(name)
+    return found
+
+
+def assert_no_team_or_outcome_proxies(columns: Iterable[Any]) -> None:
+    """Raise :class:`LeakageError` if a team/outcome proxy is requested."""
+    found = find_team_or_outcome_proxies(columns)
+    if found:
+        raise LeakageError(
+            "Team/outcome proxy or meta-leak columns cannot be used in clean_individual "
+            "features: " + ", ".join(found)
+        )
+
+
+def _clean_numeric_column(df: pd.DataFrame, name: str) -> pd.Series:
+    if name in df.columns:
+        return pd.to_numeric(df[name], errors="coerce").astype("float64")
+    return pd.Series(np.nan, index=df.index, dtype="float64")
+
+
+def _safe_duration_minutes(df: pd.DataFrame) -> pd.Series:
+    duration = _clean_numeric_column(df, "duration_seconds")
+    return (duration.where(duration > 0) / 60.0).astype("float64")
+
+
+def add_clean_individual_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Return a copy with deterministic Stage 2 ``clean_individual`` features.
+
+    Every derived feature is computed strictly from existing ``player_match``
+    columns.  Raw end-of-game totals and team aggregates are only used as
+    *inputs to normalisation/ratios* and are never returned as model features.
+    ``tier_label`` / ``tier_numeric`` are copied through untouched only so that
+    downstream evaluation/skill-head targets can still read them; they are
+    never part of the clean feature list.
+    """
+    out = df.copy()
+    dur_s = _clean_numeric_column(out, "duration_seconds")
+    dur_m = _safe_duration_minutes(out)
+
+    def per_min(total: pd.Series) -> pd.Series:
+        return (total / dur_m).astype("float64")
+
+    def per_30m(total: pd.Series) -> pd.Series:
+        return (total / dur_m * 30.0).astype("float64")
+
+    cs = _clean_numeric_column(out, "cs")
+    cspm_raw = _clean_numeric_column(out, "cspm")
+    cspm_derived = per_min(cs)
+    cspm = cspm_derived.where(cspm_derived.notna(), cspm_raw)
+
+    damage_to_champions = _clean_numeric_column(out, "damage_to_champions")
+    damage_to_turrets = _clean_numeric_column(out, "damage_to_turrets")
+    team_damage_pct = _clean_numeric_column(out, "team_damage_pct")
+    team_gold_pct = _clean_numeric_column(out, "team_gold_pct")
+    dgr_denominator = team_gold_pct.mask(team_gold_pct < 1.0, 1.0)
+    dgr = (team_damage_pct / dgr_denominator).astype("float64")
+
+    deaths = _clean_numeric_column(out, "deaths")
+    kill_participation_pct = _clean_numeric_column(out, "kill_participation_pct")
+
+    if "first_death_seconds" in out.columns:
+        first_death = _clean_numeric_column(out, "first_death_seconds")
+        never_died = first_death.isna().astype("float64")
+    else:
+        first_death = pd.Series(np.nan, index=out.index, dtype="float64")
+        never_died = (deaths == 0).astype("float64") if "deaths" in out.columns else pd.Series(
+            np.nan, index=out.index, dtype="float64"
+        )
+    first_death_sec_filled = first_death.fillna(dur_s)
+
+    gold_unspent = _clean_numeric_column(out, "gold_unspent_at_death_avg")
+    if "deaths" in out.columns:
+        gold_unspent = gold_unspent.where(deaths != 0, 0.0)
+    # If deaths == 0 and the source column is missing, still record 0.
+    gold_unspent = gold_unspent.mask((deaths == 0) & gold_unspent.isna(), 0.0)
+
+    presence = _clean_numeric_column(out, "team_bounties_presence_pct")
+    has_team_bounties = presence.notna().astype("float64")
+
+    plates_diff = (
+        _clean_numeric_column(out, "turret_plates_taken")
+        - _clean_numeric_column(out, "opp_turret_plates_taken")
+    ).astype("float64")
+
+    derived = {
+        "cspm": cspm,
+        "dpm": per_min(damage_to_champions),
+        "turret_dpm": per_min(damage_to_turrets),
+        "dgr": dgr,
+        "vision_per_m": per_min(_clean_numeric_column(out, "vision_score")),
+        "wards_placed_per_m": per_min(_clean_numeric_column(out, "wards_placed")),
+        "wards_cleared_per_m": per_min(_clean_numeric_column(out, "wards_cleared")),
+        "control_wards_per_m": per_min(_clean_numeric_column(out, "control_wards_bought")),
+        "cc_per_m": per_min(_clean_numeric_column(out, "time_ccing_others")),
+        "mitigated_per_m": per_min(_clean_numeric_column(out, "damage_self_mitigated")),
+        "kill_participation_pct": kill_participation_pct,
+        "deaths_per_30m": per_30m(deaths),
+        "deaths_before_obj_per_30m": per_30m(
+            _clean_numeric_column(out, "deaths_before_objective_60s")
+        ),
+        "isolated_deaths_per_30m": per_30m(_clean_numeric_column(out, "isolated_deaths")),
+        "solo_deaths_per_30m": per_30m(_clean_numeric_column(out, "solo_deaths")),
+        "never_died": never_died,
+        "first_death_sec_filled": first_death_sec_filled,
+        "gold_unspent_at_death_avg": gold_unspent,
+        "bounties_given": _clean_numeric_column(out, "bounties_given"),
+        "bounties_collected": _clean_numeric_column(out, "bounties_collected"),
+        "team_bounties_presence_pct": presence,
+        "has_team_bounties": has_team_bounties,
+        "deaths_by_enemy_jungler_at_15": _clean_numeric_column(
+            out, "deaths_by_enemy_jungler_at_15"
+        ),
+        "gold_diff_at_15": _clean_numeric_column(out, "gold_diff_at_15"),
+        "cs_diff_at_15": _clean_numeric_column(out, "cs_diff_at_15"),
+        "level_diff_at_15": _clean_numeric_column(out, "level_diff_at_15"),
+        "kills_at_15": _clean_numeric_column(out, "kills_at_15"),
+        "deaths_at_15": _clean_numeric_column(out, "deaths_at_15"),
+        "assists_at_15": _clean_numeric_column(out, "assists_at_15"),
+        "opp_kills_on_me_at_15": _clean_numeric_column(out, "opp_kills_on_me_at_15"),
+        "opp_kills_on_teammates_at_15": _clean_numeric_column(
+            out, "opp_kills_on_teammates_at_15"
+        ),
+        "level_6_seconds": _clean_numeric_column(out, "level_6_seconds"),
+        "item_1_time_diff_vs_opp_sec": _clean_numeric_column(
+            out, "item_1_time_diff_vs_opp_sec"
+        ),
+        "plates_diff": plates_diff,
+    }
+    for name, values in derived.items():
+        out[name] = values
+
+    if "position" in out.columns:
+        position = out["position"]
+    elif "role" in out.columns:
+        position = out["role"]
+    else:
+        position = pd.Series("__missing__", index=out.index, dtype="object")
+    out["position"] = (
+        position.astype("string").str.strip().str.upper().fillna("__missing__").astype(str)
+    )
+    return out
+
+
 def is_leaky_column(column: Any) -> bool:
     """True when *column* is forbidden as a model feature."""
     name = str(column).strip()
@@ -365,20 +676,67 @@ def select_feature_columns(
     categorical_features: Sequence[str] | None = None,
     target_col: str = TARGET_COLUMN,
     extra_exclude: Iterable[str] = (),
+    feature_mode: str = "auto",
+    include_champion: bool = False,
 ) -> list[str]:
     """Choose model features while enforcing the anti-leakage policy.
 
-    If *feature_cols* is ``None`` all numeric/bool columns plus declared
-    categorical columns are selected.  Leaky columns, identifiers, targets,
-    rank labels and ``extra_exclude`` are always removed / rejected.
+    ``feature_mode="auto"`` preserves the Stage 1 behaviour: if *feature_cols*
+    is ``None`` all numeric/bool columns plus declared categorical columns are
+    selected (minus legacy leaky columns).
+
+    ``feature_mode="clean_individual"`` returns only the deterministic clean
+    individual feature set from :data:`CLEAN_INDIVIDUAL_FEATURES` (derived by
+    :func:`add_clean_individual_features`).  All team/outcome proxies,
+    end-of-game raw totals, meta-leaks and tier columns are strictly forbidden.
     """
-    cats = _existing_categoricals(df, categorical_features)
+    mode = str(feature_mode or "auto").strip().lower()
+    if mode not in {"auto", "clean_individual"}:
+        raise ValueError(
+            f"Unknown feature_mode '{feature_mode}'. Expected 'auto' or 'clean_individual'."
+        )
     exclude = set(extra_exclude or ()) | {target_col}
+
+    if mode == "clean_individual":
+        enriched = add_clean_individual_features(df)
+        if feature_cols is not None:
+            requested = list(feature_cols)
+            assert_no_leaky_columns(requested)
+            assert_no_team_or_outcome_proxies(requested)
+            cols: list[str] = []
+            for column in requested:
+                if column not in enriched.columns:
+                    raise KeyError(f"Feature column '{column}' not found in DataFrame")
+                if column not in cols:
+                    cols.append(column)
+        else:
+            cols = [c for c in CLEAN_INDIVIDUAL_NUMERIC if c not in exclude]
+            if "position" not in exclude:
+                cols.append("position")
+            if (
+                include_champion
+                and "champion" in enriched.columns
+                and "champion" not in exclude
+            ):
+                cols.append("champion")
+        assert_no_leaky_columns(cols)
+        assert_no_team_or_outcome_proxies(cols)
+        forbidden_exclusions = [c for c in cols if c in exclude]
+        if forbidden_exclusions:
+            raise LeakageError(
+                "Excluded/target columns cannot be used as features: "
+                + ", ".join(forbidden_exclusions)
+            )
+        if not cols:
+            raise ValueError("No usable clean_individual feature columns found.")
+        return cols
+
+    cats = _existing_categoricals(df, categorical_features)
     if feature_cols is not None:
         requested = list(feature_cols)
         # Report forbidden columns (even if absent) before missing-column errors.
         assert_no_leaky_columns(requested)
-        cols: list[str] = []
+        cols = []
         for column in requested:
             if column not in df.columns:
                 raise KeyError(f"Feature column '{column}' not found in DataFrame")

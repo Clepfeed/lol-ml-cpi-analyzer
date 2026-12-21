@@ -1,0 +1,151 @@
+{
+  "run_id": "20261221_151436_1b92f4",
+  "model_name": "stage2_residual_deconfounded",
+  "model_type": "lightgbm",
+  "experiment_name": "02_stage2_clean_and_skill",
+  "timestamp": "2026-12-21T15:14:36Z",
+  "data_source": "player_match.parquet",
+  "dataset_tag": "full",
+  "n_train_matches": 3182,
+  "n_train_rows": 31820,
+  "n_val_matches": 500,
+  "n_test_matches": 1000,
+  "n_stability_players": 34,
+  "note": "Stage 2B residual-xG deconfounded: stats residualised OOF vs allies_gd15/allies_kills_15/duration/position | data=player_match.parquet",
+  "metrics": {
+    "win_roc_auc": 0.93134484,
+    "win_logloss": 0.3349299522935028,
+    "win_brier": 0.10415965832694588,
+    "rank_spearman": 0.00931362485259608,
+    "adjacent_tier_auc": 0.5020111111111113,
+    "split_half_r": 0.17212408751680916,
+    "split_half_spearman": 0.18013750954927424,
+    "teammate_corr": 0.855507693201112,
+    "teacher_fidelity_r2": null,
+    "teacher_fidelity_spearman": null
+  },
+  "details": {
+    "n_eval": 10000,
+    "eval_seed": 42,
+    "win_reason": null,
+    "rank": {
+      "rank_level": "player_role",
+      "n_rank_rows": 10000,
+      "n_rank_players": 8084,
+      "adjacent_tier_pairs": {
+        "1v2": 0.49792500000000006,
+        "2v3": 0.50884,
+        "3v4": 0.48612,
+        "4v5": 0.5034600000000001,
+        "5v6": 0.5079750000000001,
+        "6v7": 0.505535,
+        "7v8": 0.49201500000000004,
+        "8v9": 0.5185150000000001,
+        "9v10": 0.497715
+      },
+      "tier_counts": {
+        "Iron": 1000,
+        "Bronze": 1000,
+        "Silver": 1000,
+        "Gold": 1000,
+        "Platinum": 1000,
+        "Emerald": 1000,
+        "Diamond": 1000,
+        "Master": 1000,
+        "Grandmaster": 1000,
+        "Challenger": 1000
+      },
+      "role_stratified": true,
+      "roles_used": [
+        "BOTTOM",
+        "JUNGLE",
+        "MID",
+        "SUPPORT",
+        "TOP"
+      ],
+      "rank_spearman_by_role": {
+        "TOP": -0.005109281517662154,
+        "JUNGLE": 0.022598759160227817,
+        "MID": 0.0035484323606562486,
+        "BOTTOM": -0.007936404566039761,
+        "SUPPORT": 0.03346661882579825
+      }
+    },
+    "stability_out_of_sample_check": {
+      "checked": true,
+      "n_train_match_ids": 3182,
+      "n_stability_match_ids": 848,
+      "n_overlap": 0,
+      "ok": true
+    },
+    "n_stability_players": 34,
+    "stability": {
+      "n_players": 34,
+      "n_rows": 956,
+      "n_rows_expected": 956,
+      "n_rows_missing_index": 0,
+      "score_coverage": 1.0
+    },
+    "stability_summary": {
+      "n_players": 34,
+      "n_rows": 956,
+      "n_even": 484,
+      "n_odd": 472,
+      "min_matches": 20,
+      "min_games_per_player": 20,
+      "max_games_per_player": 32
+    },
+    "stability_reason": null,
+    "teammate": {
+      "n_pairs": 10000,
+      "n_teammates": 4
+    },
+    "fidelity_reason": "no_teacher_scores",
+    "stage": "2B_residual_deconfounded",
+    "n_features": 35,
+    "residual_targets": [
+      "dpm",
+      "dgr",
+      "cspm",
+      "kill_participation_pct",
+      "deaths_per_30m",
+      "gold_diff_at_15",
+      "plates_diff"
+    ],
+    "confounders_used_only_for_residualization": [
+      "position",
+      "allies_gd15",
+      "allies_kills_15",
+      "duration_seconds"
+    ],
+    "residualizer_oof_splits": 5,
+    "residualizer_group_col": "match_id",
+    "residualization_oof_r2": {
+      "dpm": 0.33611290415785633,
+      "dgr": 0.27925674942488066,
+      "cspm": 0.7703644455948284,
+      "kill_participation_pct": 0.24930584327818073,
+      "deaths_per_30m": 0.1735953701461065,
+      "gold_diff_at_15": 0.09128182106369354,
+      "plates_diff": 0.18545731873056037
+    },
+    "stability_prediction_source": "out_of_fold_group_kfold",
+    "stability_oof_splits": 5
+  },
+  "config_path": "config.json",
+  "model_path": "model.joblib",
+  "figures": {
+    "stage2_residual_deconfounded_score_distribution": "../../reports/figures/02_stage2_clean_and_skill/stage2_residual_deconfounded_score_distribution.png",
+    "stage2_residual_deconfounded_calibration": "../../reports/figures/02_stage2_clean_and_skill/stage2_residual_deconfounded_calibration.png",
+    "stage2_residual_deconfounded_split_half": "../../reports/figures/02_stage2_clean_and_skill/stage2_residual_deconfounded_split_half.png",
+    "stage2_residual_deconfounded_top20_features": "../../reports/figures/02_stage2_clean_and_skill/stage2_residual_deconfounded_top20_features.png"
+  },
+  "artifacts": {
+    "residualization_summary.csv": "artifacts/residualization_summary.csv",
+    "residualization_oof_residuals_train.parquet": "artifacts/residualization_oof_residuals_train.parquet",
+    "predictions_test.parquet": "artifacts/predictions_test.parquet",
+    "split_summary.json": "artifacts/split_summary.json",
+    "stability_oof_predictions.parquet": "artifacts/stability_oof_predictions.parquet",
+    "feature_importance.csv": "artifacts/feature_importance.csv"
+  }
+}

@@ -1,0 +1,310 @@
+{
+  "timestamp": "2026-12-21T15:14:51Z",
+  "experiment_name": "02_stage2_clean_and_skill",
+  "pinned_eval_path": "configs/pinned_eval_ids.json",
+  "pinned_split_summary": {
+    "method": "pinned_eval_set",
+    "seed": 42,
+    "group_col": "match_id",
+    "pinned_path": "E:\\Code\\Portfolio\\lol-ml-cpi-analyzer\\configs\\pinned_eval_ids.json",
+    "stratified_matches": 4424,
+    "stability_ready": true,
+    "stability_players_available": 34,
+    "pinned_created": false,
+    "pinned_updated": false,
+    "stability_filled_now": false,
+    "n_train_matches": 3182,
+    "n_val_matches": 500,
+    "n_test_matches": 1000,
+    "n_stability_matches": 848,
+    "n_stability_players": 34,
+    "n_train_rows": 31820,
+    "n_val_rows": 5000,
+    "n_test_rows": 10000,
+    "n_stability_rows": 8480,
+    "tier_col": "tier_label",
+    "targets": {
+      "test_matches": 1000,
+      "val_matches": 500,
+      "min_train_matches": 300
+    },
+    "n_train_available_matches": 3182,
+    "max_train_matches": null,
+    "n_train_selected_matches": 3182,
+    "train_subsample_applied": false,
+    "train_subsample_skipped": false,
+    "train_subsample_reason": null,
+    "n_train": 31820,
+    "n_val": 5000,
+    "n_test": 10000,
+    "n_stability": 8480
+  },
+  "disjoint_check": {
+    "n_train_groups": 3182,
+    "n_val_groups": 500,
+    "n_test_groups": 1000,
+    "n_stability_groups": 848,
+    "n_train_rows": 31820,
+    "n_val_rows": 5000,
+    "n_test_rows": 10000,
+    "n_stability_rows": 8480
+  },
+  "seed": 42,
+  "selected_alpha_impact": 0.3,
+  "alpha_search": [
+    {
+      "alpha_impact": 0.3,
+      "alpha_skill": 0.7,
+      "val_win_roc_auc": 0.6801544,
+      "val_win_logloss": 0.6400487492925621,
+      "val_win_brier": 0.2250130780126583,
+      "val_rank_spearman": 0.5899539918626656,
+      "val_adjacent_tier_auc": 0.5748533333333333,
+      "val_teammate_corr": 0.6669094220804873,
+      "val_score_mean": 56.179067263999194,
+      "val_score_std": 9.128135024937988,
+      "val_score_min": 30.92716741546731,
+      "val_score_max": 78.99208982546696
+    },
+    {
+      "alpha_impact": 0.5,
+      "alpha_skill": 0.5,
+      "val_win_roc_auc": 0.82692128,
+      "val_win_logloss": 0.5126074087304598,
+      "val_win_brier": 0.16912319957587854,
+      "val_rank_spearman": 0.44801074430736465,
+      "val_adjacent_tier_auc": 0.5521777777777778,
+      "val_teammate_corr": 0.7491041101744242,
+      "val_score_mean": 56.111184487060484,
+      "val_score_std": 8.499053562276004,
+      "val_score_min": 34.226237886803204,
+      "val_score_max": 76.06877139061837
+    },
+    {
+      "alpha_impact": 0.7,
+      "alpha_skill": 0.30000000000000004,
+      "val_win_roc_auc": 0.9094,
+      "val_win_logloss": 0.3769182758443696,
+      "val_win_brier": 0.11428537216543709,
+      "val_rank_spearman": 0.27511752753561874,
+      "val_adjacent_tier_auc": 0.5332688888888889,
+      "val_teammate_corr": 0.82449215839823,
+      "val_score_mean": 56.04330171012175,
+      "val_score_std": 9.136702813965915,
+      "val_score_min": 37.05820737698875,
+      "val_score_max": 74.06085334393029
+    }
+  ],
+  "ebm_status": "skipped: interpret is not installed",
+  "causal_effects_path": "reports/stage2_causal_effects.csv",
+  "causal_effects": [
+    {
+      "factor": "deaths_before_obj_per_30m",
+      "treatment_col": "deaths_before_obj_per_30m",
+      "unit": "per +1 death before objective / 30m",
+      "subset": "all_train",
+      "treatment_scale": 1.0,
+      "n_rows": 31820,
+      "n_matches": 3182,
+      "n_folds": 5,
+      "outcome_mean": 0.5,
+      "treatment_mean": 1.1543049545033621,
+      "treatment_std": 1.1809615646676908,
+      "t_resid_std": 1.0711723042002879,
+      "y_resid_std": 0.40571732026454355,
+      "theta": -0.11859121888267257,
+      "se": 0.001980389954312107,
+      "ate_pp": -11.859121888267257,
+      "se_pp": 0.1980389954312107,
+      "ci_low_pp": -12.24727831931243,
+      "ci_high_pp": -11.470965457222086
+    },
+    {
+      "factor": "isolated_deaths_per_30m",
+      "treatment_col": "isolated_deaths_per_30m",
+      "unit": "per +1 isolated death / 30m",
+      "subset": "all_train",
+      "treatment_scale": 1.0,
+      "n_rows": 31820,
+      "n_matches": 3182,
+      "n_folds": 5,
+      "outcome_mean": 0.5,
+      "treatment_mean": 2.2367129491257614,
+      "treatment_std": 2.0330393440051924,
+      "t_resid_std": 1.6645603809729792,
+      "y_resid_std": 0.40571732026454355,
+      "theta": -0.02105806368734903,
+      "se": 0.0012894969667640308,
+      "ate_pp": -2.105806368734903,
+      "se_pp": 0.12894969667640307,
+      "ci_low_pp": -2.358547774220653,
+      "ci_high_pp": -1.8530649632491532
+    },
+    {
+      "factor": "gold_unspent_at_death_avg",
+      "treatment_col": "gold_unspent_at_death_avg",
+      "unit": "per +1000g unspent at death",
+      "subset": "all_train",
+      "treatment_scale": 1000.0,
+      "n_rows": 31820,
+      "n_matches": 3182,
+      "n_folds": 5,
+      "outcome_mean": 0.5,
+      "treatment_mean": 0.6734065996228786,
+      "treatment_std": 0.32490856603942836,
+      "t_resid_std": 0.2874444463849023,
+      "y_resid_std": 0.40571732026454355,
+      "theta": 0.07700914433885966,
+      "se": 0.0071993546040895594,
+      "ate_pp": 7.700914433885966,
+      "se_pp": 0.719935460408956,
+      "ci_low_pp": 6.289840931484412,
+      "ci_high_pp": 9.11198793628752
+    },
+    {
+      "factor": "team_bounties_presence_pct",
+      "treatment_col": "team_bounties_presence_pct",
+      "unit": "per +10pp presence in team bounties",
+      "subset": "has_team_bounties == True",
+      "treatment_scale": 10.0,
+      "n_rows": 26590,
+      "n_matches": 3177,
+      "n_folds": 5,
+      "outcome_mean": 0.4159458443023693,
+      "treatment_mean": 5.366306843816836,
+      "treatment_std": 3.4460547254312743,
+      "t_resid_std": 3.3196741071144142,
+      "y_resid_std": 0.42487188850428836,
+      "theta": -0.010529363550618056,
+      "se": 0.0007736751503960178,
+      "ate_pp": -1.0529363550618056,
+      "se_pp": 0.07736751503960178,
+      "ci_low_pp": -1.204576684539425,
+      "ci_high_pp": -0.9012960255841862
+    }
+  ],
+  "residualization_summary": [
+    {
+      "target": "dpm",
+      "raw_mean": 751.3635955868957,
+      "raw_std": 359.0364981116216,
+      "resid_mean": -0.08987070482270136,
+      "resid_std": 292.5403070904743,
+      "oof_r2": 0.33611290415785633
+    },
+    {
+      "target": "dgr",
+      "raw_mean": 0.9766469000917395,
+      "raw_std": 0.295905235949828,
+      "resid_mean": -0.00011621505974360825,
+      "resid_std": 0.25121348130521903,
+      "oof_r2": 0.27925674942488066
+    },
+    {
+      "target": "cspm",
+      "raw_mean": 5.842187528826622,
+      "raw_std": 2.6575587023655034,
+      "resid_mean": -0.00037567220801068454,
+      "resid_std": 1.2735102115364993,
+      "oof_r2": 0.7703644455948284
+    },
+    {
+      "target": "kill_participation_pct",
+      "raw_mean": 45.82348840017876,
+      "raw_std": 15.926296049186925,
+      "resid_mean": -0.019199437333143266,
+      "resid_std": 13.798958297256435,
+      "oof_r2": 0.24930584327818073
+    },
+    {
+      "target": "deaths_per_30m",
+      "raw_mean": 6.512851580811819,
+      "raw_std": 3.1889259661493434,
+      "resid_mean": -0.0010283474660757292,
+      "resid_std": 2.8989505523526273,
+      "oof_r2": 0.1735953701461065
+    },
+    {
+      "target": "gold_diff_at_15",
+      "raw_mean": 0.0,
+      "raw_std": 1516.637268631316,
+      "resid_mean": -1.5775354400134418,
+      "resid_std": 1445.7604227476559,
+      "oof_r2": 0.09128182106369354
+    },
+    {
+      "target": "plates_diff",
+      "raw_mean": 0.0,
+      "raw_std": 9.281180246277538,
+      "resid_mean": -0.00517160369318587,
+      "resid_std": 8.376452497139404,
+      "oof_r2": 0.18545731873056037
+    }
+  ],
+  "runs": {
+    "stage2_clean_logreg": {
+      "run_id": "20261221_151406_f2a904",
+      "metrics": {
+        "win_roc_auc": 0.9368736,
+        "win_logloss": 0.32297504894356444,
+        "win_brier": 0.09792204248659352,
+        "rank_spearman": -0.0037371118868026257,
+        "adjacent_tier_auc": 0.5001527777777777,
+        "split_half_r": -0.05402815835433975,
+        "split_half_spearman": -0.05179526355996945,
+        "teammate_corr": 0.8558034119049672,
+        "teacher_fidelity_r2": null,
+        "teacher_fidelity_spearman": null
+      },
+      "report_path": "experiments/20261221_151406_f2a904_stage2_clean_logreg/report.md"
+    },
+    "stage2_clean_lgbm": {
+      "run_id": "20261221_151415_54685f",
+      "metrics": {
+        "win_roc_auc": 0.9511985599999999,
+        "win_logloss": 0.28456646317861367,
+        "win_brier": 0.08837551716693415,
+        "rank_spearman": -0.0012394207849667869,
+        "adjacent_tier_auc": 0.5003883333333333,
+        "split_half_r": 0.06308079965116609,
+        "split_half_spearman": 0.08815889992360579,
+        "teammate_corr": 0.8837549754337397,
+        "teacher_fidelity_r2": null,
+        "teacher_fidelity_spearman": null
+      },
+      "report_path": "experiments/20261221_151415_54685f_stage2_clean_lgbm/report.md"
+    },
+    "stage2_residual_deconfounded": {
+      "run_id": "20261221_151436_1b92f4",
+      "metrics": {
+        "win_roc_auc": 0.93134484,
+        "win_logloss": 0.3349299522935028,
+        "win_brier": 0.10415965832694588,
+        "rank_spearman": 0.00931362485259608,
+        "adjacent_tier_auc": 0.5020111111111113,
+        "split_half_r": 0.17212408751680916,
+        "split_half_spearman": 0.18013750954927424,
+        "teammate_corr": 0.855507693201112,
+        "teacher_fidelity_r2": null,
+        "teacher_fidelity_spearman": null
+      },
+      "report_path": "experiments/20261221_151436_1b92f4_stage2_residual_deconfounded/report.md"
+    },
+    "stage2_dual_head_skill_impact": {
+      "run_id": "20261221_151444_622f0c",
+      "metrics": {
+        "win_roc_auc": 0.6750631200000001,
+        "win_logloss": 0.643146920255774,
+        "win_brier": 0.22643119819115587,
+        "rank_spearman": 0.5967749998268624,
+        "adjacent_tier_auc": 0.5775300000000001,
+        "split_half_r": 0.9565718208141992,
+        "split_half_spearman": 0.9501909854851031,
+        "teammate_corr": 0.6616893914470086,
+        "teacher_fidelity_r2": null,
+        "teacher_fidelity_spearman": null
+      },
+      "report_path": "experiments/20261221_151444_622f0c_stage2_dual_head_skill_impact/report.md"
+    }
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "experiment_name": "02_stage2_clean_and_skill",
+  "model_name": "stage2_dual_head_skill_impact",
+  "model_type": "dual_head_skill_impact",
+  "impact_head": {
+    "model": "stage2_residual_deconfounded (LightGBM)",
+    "features": [
+      "resid_cspm",
+      "resid_dpm",
+      "turret_dpm",
+      "resid_dgr",
+      "vision_per_m",
+      "wards_placed_per_m",
+      "wards_cleared_per_m",
+      "control_wards_per_m",
+      "cc_per_m",
+      "mitigated_per_m",
+      "resid_kill_participation_pct",
+      "resid_deaths_per_30m",
+      "deaths_before_obj_per_30m",
+      "isolated_deaths_per_30m",
+      "solo_deaths_per_30m",
+      "never_died",
+      "first_death_sec_filled",
+      "gold_unspent_at_death_avg",
+      "bounties_given",
+      "bounties_collected",
+      "team_bounties_presence_pct",
+      "has_team_bounties",
+      "deaths_by_enemy_jungler_at_15",
+      "resid_gold_diff_at_15",
+      "cs_diff_at_15",
+      "level_diff_at_15",
+      "kills_at_15",
+      "deaths_at_15",
+      "assists_at_15",
+      "opp_kills_on_me_at_15",
+      "opp_kills_on_teammates_at_15",
+      "level_6_seconds",
+      "item_1_time_diff_vs_opp_sec",
+      "resid_plates_diff",
+      "position"
+    ]
+  },
+  "skill_head": {
+    "model": "LightGBMRegressor",
+    "target": "tier_numeric (1..10, target only, never in X)",
+    "features": [
+      "cspm",
+      "vision_per_m",
+      "wards_placed_per_m",
+      "wards_cleared_per_m",
+      "control_wards_per_m",
+      "level_6_seconds",
+      "first_death_sec_filled",
+      "never_died",
+      "deaths_per_30m",
+      "isolated_deaths_per_30m",
+      "gold_unspent_at_death_avg",
+      "dpm",
+      "dgr",
+      "team_bounties_presence_pct",
+      "position"
+    ]
+  },
+  "combination": {
+    "alpha_grid": [
+      0.3,
+      0.5,
+      0.7
+    ],
+    "selected_alpha_impact": 0.3,
+    "selected_alpha_skill": 0.7,
+    "selection_metric": "val rank_spearman (tie-break lower |val teammate_corr|)",
+    "score_scale": "0..100 centered at ~56 like CPI",
+    "win_calibration": "Platt LogisticRegression fitted on train combined score only"
+  },
+  "stability": {
+    "prediction_source": "out_of_fold_group_kfold",
+    "oof_n_splits": 5,
+    "skill_head_oof": "GroupKFold by match_id",
+    "impact_head_oof": "match-grouped OOF"
+  }
+}
