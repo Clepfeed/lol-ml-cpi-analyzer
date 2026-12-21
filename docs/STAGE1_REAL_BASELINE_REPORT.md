@@ -395,6 +395,10 @@ pinned stability split (min_matches=20, 34 игрока, 848 матчей).
   python run_scaling_study.py --data data\player_match.parquet --dataset-tag snap_4_2k --steps 500 1000
   ```
 
+---
+
+# ПРИЛОЖЕНИЕ A. Полные данные прогонов
+
 ## A.1. Реестр всех 10 реальных прогонов (`reports/leaderboard.csv`, всего 13 строк = 3 demo + 10 реальных)
 
 Все реальные строки: `data_source = player_match.parquet` (не SYNTHETIC DEMO), `split_seed = 42`, `n_train_rows = 31820`, `n_val_matches = 500`, `n_test_matches = 1000`, `n_stability_players = 34`, `n_test = 10000` (строк eval), `teacher_fidelity_r2/spearman = null`.
