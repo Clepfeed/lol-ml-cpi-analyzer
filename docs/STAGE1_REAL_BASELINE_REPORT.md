@@ -394,3 +394,155 @@ pinned stability split (min_matches=20, 34 игрока, 848 матчей).
   python run_baseline.py --data data\player_match.parquet
   python run_scaling_study.py --data data\player_match.parquet --dataset-tag snap_4_2k --steps 500 1000
   ```
+
+## A.1. Реестр всех 10 реальных прогонов (`reports/leaderboard.csv`, всего 13 строк = 3 demo + 10 реальных)
+
+Все реальные строки: `data_source = player_match.parquet` (не SYNTHETIC DEMO), `split_seed = 42`, `n_train_rows = 31820`, `n_val_matches = 500`, `n_test_matches = 1000`, `n_stability_players = 34`, `n_test = 10000` (строк eval), `teacher_fidelity_r2/spearman = null`.
+
+```
+ts_utc | run_id | experiment | model | tag | n_train | AUC | LogLoss | Brier | RankRho | AdjAUC | SHr | SHrho | Mate | report
+2026-12-21T13:37:51Z | 20261221_133751_ca4901 | 00_cpi_benchmark | benchmark_0_cpi_heuristic | full | 3182 | 0.769799 | 0.574120 | 0.195350 | 0.147602 | 0.515706 | 0.715678 | 0.708480 | 0.365030 | experiments/20261221_133751_ca4901_benchmark_0_cpi_heuristic/report.md
+2026-12-21T13:38:15Z | 20261221_133815_13da1a | 01_baseline_logreg_lgbm | baseline_logreg | full | 3182 | 0.984884 | 0.157303 | 0.046148 | 0.056987 | 0.507431 | 0.202008 | 0.169442 | 0.962581 | experiments/20261221_133815_13da1a_baseline_logreg/report.md
+2026-12-21T13:41:35Z | 20261221_134135_66962c | 01_baseline_logreg_lgbm | baseline_lightgbm | full | 3182 | 0.985436 | 0.155470 | 0.047879 | 0.032547 | 0.504021 | 0.099547 | 0.104049 | 0.970375 | experiments/20261221_134135_66962c_baseline_lightgbm/report.md
+2026-12-21T13:45:41Z | 20261221_134541_b346c8 | scaling_snap_4_2k | logreg_snap_4_2k_n500 | snap_4_2k | 500 | 0.981591 | 0.173077 | 0.050273 | 0.040861 | 0.505759 | 0.147476 | 0.129412 | 0.958752 | experiments/20261221_134541_b346c8_logreg_snap_4_2k_n500/report.md
+2026-12-21T13:46:11Z | 20261221_134611_4ebbdf | scaling_snap_4_2k | lightgbm_snap_4_2k_n500 | snap_4_2k | 500 | 0.972521 | 0.235655 | 0.070349 | 0.034523 | 0.504108 | 0.003993 | 0.032850 | 0.955550 | experiments/20261221_134611_4ebbdf_lightgbm_snap_4_2k_n500/report.md
+2026-12-21T13:46:16Z | 20261221_134616_23fcad | scaling_snap_4_2k | logreg_snap_4_2k_n1000 | snap_4_2k | 1000 | 0.983814 | 0.161866 | 0.047118 | 0.053815 | 0.507144 | 0.170642 | 0.107410 | 0.958740 | experiments/20261221_134616_23fcad_logreg_snap_4_2k_n1000/report.md
+2026-12-21T13:46:50Z | 20261221_134650_066d4e | scaling_snap_4_2k | lightgbm_snap_4_2k_n1000 | snap_4_2k | 1000 | 0.978935 | 0.191624 | 0.059576 | 0.037804 | 0.504456 | 0.000824 | 0.001070 | 0.962303 | experiments/20261221_134650_066d4e_lightgbm_snap_4_2k_n1000/report.md
+2026-12-21T13:46:57Z | 20261221_134657_946a1b | scaling_snap_4_2k | logreg_snap_4_2k_all_3182 | snap_4_2k | 3182 | 0.984884 | 0.157303 | 0.046148 | 0.056987 | 0.507431 | 0.195307 | 0.131551 | 0.962581 | experiments/20261221_134657_946a1b_logreg_snap_4_2k_all_3182/report.md
+2026-12-21T13:47:52Z | 20261221_134752_4f3a6a | scaling_snap_4_2k | lightgbm_snap_4_2k_all_3182 | snap_4_2k | 3182 | 0.985436 | 0.155470 | 0.047879 | 0.032547 | 0.504021 | 0.045371 | 0.071963 | 0.970375 | experiments/20261221_134752_4f3a6a_lightgbm_snap_4_2k_all_3182/report.md
+2026-12-21T13:48:03Z | 20261221_134803_2776f2 | scaling_snap_4_2k | benchmark_0_cpi_heuristic | snap_4_2k | 3182 | 0.769799 | 0.574120 | 0.195350 | 0.147602 | 0.515706 | 0.715678 | 0.708480 | 0.365030 | experiments/20261221_134803_2776f2_benchmark_0_cpi_heuristic/report.md
+```
+
+Demo-строки (сохранены, `data_source = demo_player_match.parquet (SYNTHETIC DEMO)`):
+- `20261220_212619_f464bf` benchmark_0_cpi_heuristic: AUC 0.763907, LogLoss 0.578171, Brier 0.197633, RankRho 0.734977, AdjAUC 0.609496, SHr 0.964271, SHrho 0.964300, Mate 0.316703
+- `20261220_212621_1fd4df` baseline_logreg: AUC 0.995133, LogLoss 0.083595, Brier 0.023114, RankRho 0.171960, AdjAUC 0.512989, SHr 0.023646, SHrho 0.038942, Mate 0.941429
+- `20261220_212624_baeed3` baseline_lightgbm: AUC 0.993238, LogLoss 0.103783, Brier 0.030003, RankRho 0.180885, AdjAUC 0.514602, SHr -0.005586, SHrho 0.006317, Mate 0.923692
+
+## A.2. Детали baseline-прогонов (из `metrics.json` / `config.json` / `artifacts/`)
+
+### 20261221_133751_ca4901_benchmark_0_cpi_heuristic
+- timestamp UTC: 2026-12-21T13:37:51Z; note: Benchmark #0: copied CPI v2.0 heuristic; Platt calibration fitted on train only | data=player_match.parquet
+- split: method=pinned_eval_set, seed=42, train=3182m/31820r, val=500m/5000r, test=1000m/10000r, stability=848m/8480r (players=34)
+- stability cfg: min_matches=20, prediction_source=deterministic_heuristic_full_cohort, oof_n_splits=None, pinned_matches=848
+- CPI calibration: method=platt_logistic_regression, C=1.0, fitted_on=train, fitted=True, coef=0.06961617425330385, intercept=-3.554683095182963, n_train_rows=31820; cpi_valid_rows=55300, cpi_nan_rows=0
+- stability_out_of_sample_check: {"checked": true, "n_train_match_ids": 3182, "n_stability_match_ids": 848, "n_overlap": 0, "ok": true}
+- stability_summary: {"n_players": 34, "n_rows": 956, "n_even": 484, "n_odd": 472, "min_matches": 20, "min_games_per_player": 20, "max_games_per_player": 32}
+- rank: rank_level=player_role, n_rank_rows=10000, n_rank_players=8084, role_stratified=True, roles_used=['BOTTOM', 'JUNGLE', 'MID', 'SUPPORT', 'TOP']
+- rank_spearman_by_role: {"TOP": 0.0725, "JUNGLE": 0.1694, "MID": 0.1428, "BOTTOM": 0.1316, "SUPPORT": 0.2216}
+- adjacent_tier_pairs: {"1v2": 0.5236, "2v3": 0.5143, "3v4": 0.5075, "4v5": 0.5375, "5v6": 0.5043, "6v7": 0.5204, "7v8": 0.507, "8v9": 0.53, "9v10": 0.4967}
+- teammate: {"n_pairs": 10000, "n_teammates": 4}; fidelity_reason=no_teacher_scores; win_reason=None
+- figures: ['benchmark_0_cpi_heuristic_score_distribution', 'benchmark_0_cpi_heuristic_calibration', 'benchmark_0_cpi_heuristic_split_half', 'timeline_template']
+- artifacts: {"predictions_test.parquet": "artifacts/predictions_test.parquet", "cpi_scores_all.parquet": "artifacts/cpi_scores_all.parquet", "split_summary.json": "artifacts/split_summary.json", "calibration.json": "artifacts/calibration.json"}
+
+### 20261221_133815_13da1a_baseline_logreg
+- timestamp UTC: 2026-12-21T13:38:15Z; note: Stage 1 baseline: LogisticRegression (C=0.5, class_weight=balanced), auto features minus leaky | data=player_match.parquet
+- split: method=pinned_eval_set, seed=42, train=3182m/31820r, val=500m/5000r, test=1000m/10000r, stability=848m/8480r (players=34)
+- stability cfg: min_matches=20, prediction_source=out_of_fold_group_kfold, oof_n_splits=5, pinned_matches=None
+- train_roc_auc=0.988333; val_roc_auc=0.989623; n_features=84 (numeric=82, categorical=2); stability_oof_splits=5; stability_prediction_source=out_of_fold_group_kfold
+- stability_out_of_sample_check: {"checked": true, "n_train_match_ids": 3182, "n_stability_match_ids": 848, "n_overlap": 0, "ok": true}
+- stability_summary: {"n_players": 34, "n_rows": 956, "n_even": 484, "n_odd": 472, "min_matches": 20, "min_games_per_player": 20, "max_games_per_player": 32}
+- rank: rank_level=player_role, n_rank_rows=10000, n_rank_players=8084, role_stratified=True, roles_used=['BOTTOM', 'JUNGLE', 'MID', 'SUPPORT', 'TOP']
+- rank_spearman_by_role: {"TOP": 0.0722, "JUNGLE": 0.0702, "MID": 0.0324, "BOTTOM": 0.0449, "SUPPORT": 0.0652}
+- adjacent_tier_pairs: {"1v2": 0.5098, "2v3": 0.5075, "3v4": 0.5151, "4v5": 0.5064, "5v6": 0.5081, "6v7": 0.5034, "7v8": 0.5104, "8v9": 0.4997, "9v10": 0.5065}
+- teammate: {"n_pairs": 10000, "n_teammates": 4}; fidelity_reason=no_teacher_scores; win_reason=None
+- model params: {"C": 0.5, "class_weight": "balanced", "max_iter": 2000, "solver": "lbfgs", "random_state": 42}
+- features mode=auto, include=None, categorical=['position', 'champion'], extra_exclude=[], scale_numeric=True, one_hot_min_frequency=30; resolved_numeric=82, resolved_categorical=['position', 'champion']
+- figures: ['baseline_logreg_score_distribution', 'baseline_logreg_calibration', 'baseline_logreg_split_half', 'baseline_logreg_top20_features', 'timeline_template']
+- artifacts: {"predictions_test.parquet": "artifacts/predictions_test.parquet", "split_summary.json": "artifacts/split_summary.json", "validation_metrics.json": "artifacts/validation_metrics.json", "feature_importance.csv": "artifacts/feature_importance.csv", "stability_oof_predictions.parquet": "artifacts/stability_oof_predictions.parquet"}
+
+### 20261221_134135_66962c_baseline_lightgbm
+- timestamp UTC: 2026-12-21T13:41:35Z; note: Stage 1 baseline: LightGBM (600 trees, lr=0.03, num_leaves=31), auto features minus leaky | data=player_match.parquet
+- split: method=pinned_eval_set, seed=42, train=3182m/31820r, val=500m/5000r, test=1000m/10000r, stability=848m/8480r (players=34)
+- stability cfg: min_matches=20, prediction_source=out_of_fold_group_kfold, oof_n_splits=5, pinned_matches=None
+- train_roc_auc=0.999636; val_roc_auc=0.986606; n_features=84 (numeric=82, categorical=2); stability_oof_splits=5; stability_prediction_source=out_of_fold_group_kfold
+- stability_out_of_sample_check: {"checked": true, "n_train_match_ids": 3182, "n_stability_match_ids": 848, "n_overlap": 0, "ok": true}
+- stability_summary: {"n_players": 34, "n_rows": 956, "n_even": 484, "n_odd": 472, "min_matches": 20, "min_games_per_player": 20, "max_games_per_player": 32}
+- rank: rank_level=player_role, n_rank_rows=10000, n_rank_players=8084, role_stratified=True, roles_used=['BOTTOM', 'JUNGLE', 'MID', 'SUPPORT', 'TOP']
+- rank_spearman_by_role: {"TOP": 0.0491, "JUNGLE": 0.0334, "MID": 0.0271, "BOTTOM": 0.0023, "SUPPORT": 0.0509}
+- adjacent_tier_pairs: {"1v2": 0.507, "2v3": 0.5005, "3v4": 0.5113, "4v5": 0.4968, "5v6": 0.5085, "6v7": 0.5033, "7v8": 0.5109, "8v9": 0.4972, "9v10": 0.5007}
+- teammate: {"n_pairs": 10000, "n_teammates": 4}; fidelity_reason=no_teacher_scores; win_reason=None
+- model params: {"n_estimators": 600, "learning_rate": 0.03, "num_leaves": 31, "max_depth": -1, "min_child_samples": 40, "subsample": 0.8, "subsample_freq": 1, "colsample_bytree": 0.8, "reg_alpha": 0.1, "reg_lambda": 1.0, "n_jobs": -1, "random_state": 42, "verbose": -1}
+- features mode=auto, include=None, categorical=['position', 'champion'], extra_exclude=[], scale_numeric=False, one_hot_min_frequency=30; resolved_numeric=82, resolved_categorical=['position', 'champion']
+- figures: ['baseline_lightgbm_score_distribution', 'baseline_lightgbm_calibration', 'baseline_lightgbm_split_half', 'baseline_lightgbm_top20_features', 'timeline_template']
+- artifacts: {"predictions_test.parquet": "artifacts/predictions_test.parquet", "split_summary.json": "artifacts/split_summary.json", "validation_metrics.json": "artifacts/validation_metrics.json", "feature_importance.csv": "artifacts/feature_importance.csv", "stability_oof_predictions.parquet": "artifacts/stability_oof_predictions.parquet"}
+
+## A.3. Топ-20 признаков (`artifacts/feature_importance.csv`)
+
+### 20261221_133815_13da1a_baseline_logreg (всего строк в файле: 275 — все one-hot/признаки)
+```
+rank | feature | importance | signed_importance
+1 | gpm | 7.2692 | 7.2692
+2 | team_gold_pct | 6.4811 | -6.4811
+3 | kda | 1.5447 | 1.5447
+4 | position_SUPPORT | 1.3385 | -1.3385
+5 | champion_Malzahar | 1.3234 | 1.3234
+6 | assists | 1.2190 | 1.2190
+7 | damage_taken | 1.1609 | -1.1609
+8 | team_kills_at_15 | 1.1253 | -1.1253
+9 | champion_Gragas | 1.1144 | -1.1144
+10 | damage_taken_pct | 1.0869 | 1.0869
+11 | kill_participation_pct | 1.0802 | -1.0802
+12 | kills | 1.0522 | 1.0522
+13 | champion_Chogath | 0.9947 | 0.9947
+14 | deaths | 0.9748 | -0.9748
+15 | opp_turret_plates_taken | 0.9191 | -0.9191
+16 | champion_Illaoi | 0.9131 | 0.9131
+17 | cspm | 0.8755 | -0.8755
+18 | champion_Teemo | 0.8754 | 0.8754
+19 | duration_seconds | 0.8597 | 0.8597
+20 | champion_Tristana | 0.8477 | -0.8477
+```
+
+### 20261221_134135_66962c_baseline_lightgbm (всего строк в файле: 275 — все one-hot/признаки)
+```
+rank | feature | importance | signed_importance
+1 | team_bounties_total | 152909.6500 | 
+2 | kda | 64752.3128 | 
+3 | turret_plates_taken | 55214.6070 | 
+4 | opp_turret_plates_taken | 35431.4162 | 
+5 | gpm | 32938.0868 | 
+6 | team_gold_pct | 32883.4166 | 
+7 | team_gold_diff_at_15 | 26204.6800 | 
+8 | team_kill_bounties_total | 18621.2949 | 
+9 | duration_seconds | 17209.0579 | 
+10 | assists | 13093.4649 | 
+11 | kill_participation_pct | 11444.1539 | 
+12 | deaths_before_objective_60s | 8165.5814 | 
+13 | deaths_at_15 | 7602.4185 | 
+14 | team_kills_at_15 | 6473.7412 | 
+15 | damage_to_turrets | 5259.5127 | 
+16 | gold_diff_at_15 | 5149.7425 | 
+17 | teammates_bounties_total | 5143.4527 | 
+18 | top_gold_diff_at_15 | 4128.9015 | 
+19 | team_bounties_with_me | 3910.8596 | 
+20 | bottom_gold_diff_at_15 | 3876.5608 | 
+```
+
+## A.4. Полный список 84 признаков (`resolved_columns`, одинаков у LogReg и LightGBM)
+
+```
+position, champion, queue_id, duration_seconds, kills, deaths, assists, kda, kill_participation_pct, first_death_seconds, deaths_before_objective_60s, isolated_deaths, solo_deaths, solo_kills, first_blood_kill, first_blood_assist, first_blood_victim, deaths_by_enemy_jungler_at_15, gold_unspent_at_death_avg, bounties_collected, bounties_given, team_kill_bounties_total, teammates_bounties_total, teammates_bounties_with_me, teammates_bounties_without_me, team_bounties_with_me, team_bounties_without_me, team_bounties_presence_pct, team_kill_bounties_count, teammates_bounties_with_me_count, teammates_bounties_without_me_count, team_objective_bounties_total, team_bounties_total, turret_plates_taken, opp_turret_plates_taken, first_tower_kill, first_tower_assist, damage_to_turrets, damage_to_champions, damage_taken, team_damage_pct, damage_taken_pct, damage_self_mitigated, total_cc_dealt_sec, time_ccing_others, level_6_seconds, item_1_time_diff_vs_opp_sec, item0, item1, item2, item3, item4, item5, item6, item7, vision_score, control_wards_bought, wards_cleared, wards_placed, team_gold_pct, gpm, cs, cspm, primary_rune_id, kills_at_15, deaths_at_15, assists_at_15, opp_kills_at_15, opp_deaths_at_15, opp_assists_at_15, opp_kills_on_me_at_15, opp_kills_on_teammates_at_15, gold_diff_at_15, cs_diff_at_15, level_diff_at_15, team_kills_at_15, team_deaths_at_15, team_gold_diff_at_15, top_gold_diff_at_15, jungle_gold_diff_at_15, mid_gold_diff_at_15, bottom_gold_diff_at_15, support_gold_diff_at_15, reached_31m
+```
+
+Пересечение с `LEAKY_COLUMNS` / `is_leaky_column`: пусто (`find_leaky_columns(resolved_columns) == []`).
+
+## A.5. Что лежит в каждом каталоге `experiments/<run_id>_<model>/`
+
+- В git (коммит `cd851de`): `config.json`, `metrics.json`, `figures.json`, `report.md`, `artifacts/split_summary.json`; у baseline также `artifacts/calibration.json` (CPI), `artifacts/validation_metrics.json`, `artifacts/feature_importance.csv` (LogReg/LightGBM); у scaling — `artifacts/split_summary.json`.
+- Только локально (игнорируются `.gitignore`, воспроизводимы запуском): `model.joblib`, `artifacts/predictions_test.parquet`, `artifacts/cpi_scores_all.parquet`, `artifacts/stability_oof_predictions.parquet`.
+- Фигуры: `reports/figures/00_cpi_benchmark/` (score_distribution, calibration, split_half, timeline_template); `reports/figures/01_baseline_logreg_lgbm/` (score_distribution, calibration, split_half, top20_features для LogReg и LightGBM, leaderboard_comparison, timeline_template); `reports/figures/scaling_curves.png`.
+
+## A.6. Окружение и воспроизводимость
+
+- Python 3.11.9 (`C:\Users\Clepfeed\AppData\Local\Programs\Python\Python311\python.exe`), Windows/PowerShell; numpy 1.26.4, pandas 2.2.1, scikit-learn 1.5.2, lightgbm 4.7.0.
+- Базовый коммит до Stage 1: `d86087c`; итоговый коммит Stage 1: `cd851de` (запушен в `origin/main`).
+- `python -m pytest tests -q`: 147 passed, 1 skipped (до и после патча).
+- Scaling study (`run_scaling_study.py`) не создаёт графиков по каждому прогону (figures: []), только общий `reports/figures/scaling_curves.png` и `reports/scaling_snap_4_2k.csv`.
+- В `reports/validation_report.json` ключ `ok = false`, `errors = ["match_10p: 3 null values in 10 role-slot columns"]`, `warnings = ["player_match: roles outside TOP/JUNGLE/MID/BOTTOM/SUPPORT: UNKNOWN"]`, `missing_role_slots_match_10p = 3`, `unexpected_roles = [UNKNOWN]`; остальные integrity-счётчики нулевые.
+
+## A.7. Времена выполнения (MSK)
+
+- Снапшот: 16:20:23–16:24:02 (218,6 с); валидация: 16:24:11 (4,9 с).
+- Pinned Eval Set: 16:25:53.
+- Baseline: 16:37:37–16:41:46 (248,7 с); scaling study: 16:45:23–16:48:08 (165,1 с).
+- Коммит `cd851de` и push: ~16:49–16:50; финальная проверка сырой БД на 16:57 — 6 188 матчей.
