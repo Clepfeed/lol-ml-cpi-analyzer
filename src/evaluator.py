@@ -1,0 +1,1413 @@
+"""Unified Validation Harness for ANY player rating model.
+
+The harness computes five metric groups for a model given its per-row ``score``
+(ranking score) and optionally ``win_prob`` (probability of winning) and
+``teacher_scores`` (for Student distillation):
+
+1. Win prediction / calibration: ``win_roc_auc``, ``win_logloss``, ``win_brier``
+2. Rank discrimination: ``rank_spearman``, ``adjacent_tier_auc``
+3. Split-Half stability: ``split_half_r``, ``split_half_spearman``
+4. Teammate independence: ``teammate_corr``
+5. Teacher fidelity: ``teacher_fidelity_r2``, ``teacher_fidelity_spearman``
+
+``evaluate_predictions`` computes the metrics; ``update_leaderboard`` upserts a
+row into ``reports/leaderboard.csv``; ``ValidationHarness.run`` additionally
+creates standard figures, stores the run through ``ExperimentTracker`` and
+logs it to ``docs/EXPERIMENTS_LOG.md``.
+"""
+
+from __future__ import annotations
+
+import os
+import uuid
+import warnings
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+from sklearn.metrics import r2_score, roc_auc_score
+
+from .common import (
+    LEADERBOARD_PATH,
+    ML_LAB_ROOT,
+    format_metric,
+    slugify,
+    utc_now_iso,
+)
+from .features import RANK_LABELS, resolve_player_rank
+from .splits import MissingCohortError, StabilityEvalSplit, make_stability_eval
+
+# ---------------------------------------------------------------------------
+# Metric schema
+# ---------------------------------------------------------------------------
+
+WIN_METRICS: tuple[str, ...] = ("win_roc_auc", "win_logloss", "win_brier")
+RANK_METRICS: tuple[str, ...] = ("rank_spearman", "adjacent_tier_auc")
+STABILITY_METRICS: tuple[str, ...] = ("split_half_r", "split_half_spearman")
+INDEPENDENCE_METRICS: tuple[str, ...] = ("teammate_corr",)
+FIDELITY_METRICS: tuple[str, ...] = (
+    "teacher_fidelity_r2",
+    "teacher_fidelity_spearman",
+)
+
+ALL_METRICS: tuple[str, ...] = (
+    *WIN_METRICS,
+    *RANK_METRICS,
+    *STABILITY_METRICS,
+    *INDEPENDENCE_METRICS,
+    *FIDELITY_METRICS,
+)
+
+METRIC_GROUPS: dict[str, tuple[str, ...]] = {
+    "win": WIN_METRICS,
+    "rank": RANK_METRICS,
+    "stability": STABILITY_METRICS,
+    "independence": INDEPENDENCE_METRICS,
+    "fidelity": FIDELITY_METRICS,
+}
+
+METRIC_LABELS: dict[str, str] = {
+    "win_roc_auc": "Win ROC-AUC",
+    "win_logloss": "Win LogLoss",
+    "win_brier": "Win Brier",
+    "rank_spearman": "Rank Spearman ρ",
+    "adjacent_tier_auc": "Adjacent-tier AUC",
+    "split_half_r": "Split-Half Pearson r",
+    "split_half_spearman": "Split-Half Spearman ρ",
+    "teammate_corr": "Teammate corr (≈0 honest)",
+    "teacher_fidelity_r2": "Teacher fidelity R²",
+    "teacher_fidelity_spearman": "Teacher fidelity Spearman ρ",
+}
+
+LEADERBOARD_COLUMNS: list[str] = [
+    "timestamp",
+    "run_id",
+    "experiment_name",
+    "model_name",
+    "model_type",
+    "data_source",
+    "dataset_tag",
+    "n_train_matches",
+    "n_train_rows",
+    "n_val_matches",
+    "n_test_matches",
+    "n_stability_players",
+    "split_seed",
+    "n_test",
+    *ALL_METRICS,
+    "note",
+    "report_path",
+    "experiment_dir",
+]
+
+_NUMERIC_LEADERBOARD_COLUMNS = {
+    "split_seed",
+    "n_test",
+    "n_train_matches",
+    "n_train_rows",
+    "n_val_matches",
+    "n_test_matches",
+    "n_stability_players",
+    *ALL_METRICS,
+}
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+
+def _to_float_or_none(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(number):
+        return None
+    return number
+
+
+def _as_float_series(values: Any, index: pd.Index, name: str) -> pd.Series:
+    """Convert arrays/lists/Series to a float Series aligned positionally."""
+    if isinstance(values, pd.Series):
+        array = pd.to_numeric(values.to_numpy(), errors="coerce").astype(float)
+    else:
+        array = np.asarray(values, dtype=float).ravel()
+    if len(array) != len(index):
+        raise ValueError(
+            f"'{name}' length ({len(array)}) does not match DataFrame rows ({len(index)})"
+        )
+    return pd.Series(array, index=index, name=name, dtype="float64")
+
+
+def _resolve_column(
+    df: pd.DataFrame,
+    explicit: str | None,
+    candidates: Sequence[str] = (),
+) -> str | None:
+    if explicit is not None:
+        return explicit if explicit in df.columns else None
+    return next((c for c in candidates if c in df.columns), None)
+
+
+def _pearson(x: np.ndarray, y: np.ndarray) -> float | None:
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    mask = np.isfinite(x) & np.isfinite(y)
+    x, y = x[mask], y[mask]
+    if len(x) < 3 or np.std(x) == 0 or np.std(y) == 0:
+        return None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        value = stats.pearsonr(x, y).statistic
+    return _to_float_or_none(value)
+
+
+def _spearman(x: np.ndarray, y: np.ndarray) -> float | None:
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    mask = np.isfinite(x) & np.isfinite(y)
+    x, y = x[mask], y[mask]
+    if len(x) < 3 or np.std(x) == 0 or np.std(y) == 0:
+        return None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        value = stats.spearmanr(x, y).statistic
+    return _to_float_or_none(value)
+
+
+# ---------------------------------------------------------------------------
+# Metric groups
+# ---------------------------------------------------------------------------
+
+
+def compute_win_metrics(
+    y_true: Any,
+    y_prob: Any,
+) -> dict[str, float | None]:
+    """Win prediction and calibration metrics (AUC, log-loss, Brier)."""
+    y = np.asarray(y_true, dtype=float).ravel()
+    p = np.asarray(y_prob, dtype=float).ravel()
+    if len(y) != len(p):
+        raise ValueError("y_true and y_prob must have the same length")
+    mask = np.isfinite(y) & np.isfinite(p)
+    y, p = y[mask], p[mask]
+    result: dict[str, float | None] = {k: None for k in WIN_METRICS}
+    if len(y) == 0:
+        return result
+    y_bin = (y > 0.5).astype(int)
+    p_clip = np.clip(p, 1e-6, 1.0 - 1e-6)
+    if len(np.unique(y_bin)) == 2:
+        result["win_roc_auc"] = _to_float_or_none(roc_auc_score(y_bin, p_clip))
+    result["win_logloss"] = _to_float_or_none(
+        -np.mean(y_bin * np.log(p_clip) + (1 - y_bin) * np.log(1.0 - p_clip))
+    )
+    result["win_brier"] = _to_float_or_none(np.mean((p_clip - y_bin) ** 2))
+    return result
+
+
+def _adjacent_tier_aucs(
+    int_ranks: np.ndarray,
+    score_array: np.ndarray,
+) -> dict[str, float]:
+    """Pairwise adjacent-tier AUCs (tier k vs tier k+1) on aligned arrays."""
+    pairs: dict[str, float] = {}
+    for tier in range(1, 10):
+        low_mask = int_ranks == tier
+        high_mask = int_ranks == tier + 1
+        if not low_mask.any() or not high_mask.any():
+            continue
+        y_pair = np.concatenate(
+            [np.zeros(low_mask.sum(), dtype=int), np.ones(high_mask.sum(), dtype=int)]
+        )
+        s_pair = np.concatenate([score_array[low_mask], score_array[high_mask]])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            auc = _to_float_or_none(roc_auc_score(y_pair, s_pair))
+        if auc is not None:
+            pairs[f"{tier}v{tier + 1}"] = auc
+    return pairs
+
+
+def compute_rank_metrics(
+    df: pd.DataFrame,
+    scores: pd.Series,
+    *,
+    rank_col: str | None = None,
+    player_col: str | None = "player_id",
+) -> tuple[dict[str, float | None], dict[str, Any]]:
+    """Rank discrimination: mean-score vs rank Spearman + adjacent-tier AUC.
+
+    Rows without a valid rank (e.g. NaN in ``tier_numeric``) are dropped.  If a
+    role/position column is present with at least two roles, both metrics are
+    computed within role and macro-averaged, so systematic role offsets (e.g.
+    Support vs Mid score scales) do not masquerade as rank discrimination.
+    """
+    result: dict[str, float | None] = {k: None for k in RANK_METRICS}
+    details: dict[str, Any] = {
+        "rank_level": None,
+        "n_rank_rows": 0,
+        "n_rank_players": 0,
+        "adjacent_tier_pairs": {},
+        "tier_counts": {},
+        "role_stratified": False,
+        "roles_used": [],
+    }
+    try:
+        ranks = resolve_player_rank(df, rank_col)
+    except (KeyError, ValueError) as exc:
+        details["rank_reason"] = str(exc)
+        return result, details
+    ranks = pd.Series(np.asarray(ranks, dtype=float), index=df.index)
+    score_values = pd.Series(np.asarray(scores, dtype=float), index=df.index)
+    valid = score_values.notna() & ranks.notna()
+    n_valid = int(valid.sum())
+    details["n_rank_rows"] = n_valid
+    if n_valid < 3:
+        details["rank_reason"] = "not_enough_rank_rows"
+        return result, details
+
+    valid_scores = score_values[valid]
+    valid_ranks = ranks[valid]
+    details["tier_counts"] = {
+        RANK_LABELS.get(int(k), str(k)): int(v)
+        for k, v in valid_ranks.round().astype(int).value_counts().sort_index().items()
+    }
+
+    # Optional role grouping to avoid mixing role score scales.
+    role_name = _resolve_column(df, None, ("position", "role", "team_position"))
+    role_values: pd.Series | None = None
+    if role_name is not None:
+        candidate_roles = (
+            df.loc[valid, role_name]
+            .astype("string")
+            .str.strip()
+            .str.upper()
+            .fillna("__missing__")
+        )
+        if candidate_roles.nunique() >= 2:
+            role_values = candidate_roles
+
+    # Rank Spearman: mean score per player vs the player's rank.
+    player_name = player_col if player_col and player_col in df.columns else None
+    computed_player_level = False
+    if player_name is not None:
+        work = pd.DataFrame(
+            {
+                "player": df.loc[valid, player_name].to_numpy(),
+                "score": valid_scores.to_numpy(),
+                "rank": valid_ranks.to_numpy(),
+            }
+        )
+        if role_values is not None:
+            work["role"] = role_values.to_numpy()
+        work = work[work["player"].notna()]
+        if not work.empty:
+            if role_values is not None:
+                per_player_role = work.groupby(["player", "role"], sort=False).agg(
+                    mean_score=("score", "mean"),
+                    rank=("rank", "median"),
+                    n_games=("score", "size"),
+                )
+                per_player = work.groupby("player", sort=False).agg(
+                    mean_score=("score", "mean"),
+                    rank=("rank", "median"),
+                    n_games=("score", "size"),
+                )
+                details["n_rank_players"] = int(len(per_player))
+                role_corrs: dict[str, float] = {}
+                for role_value, group in per_player_role.groupby(level="role", sort=False):
+                    if len(group) < 3:
+                        continue
+                    value = _spearman(
+                        group["mean_score"].to_numpy(), group["rank"].to_numpy()
+                    )
+                    if value is not None:
+                        role_corrs[str(role_value)] = value
+                if len(role_corrs) >= 2:
+                    result["rank_spearman"] = _to_float_or_none(
+                        float(np.mean(list(role_corrs.values())))
+                    )
+                    details["rank_level"] = "player_role"
+                    details["role_stratified"] = True
+                    details["roles_used"] = list(role_corrs)
+                    details["rank_spearman_by_role"] = role_corrs
+                    computed_player_level = True
+                elif len(per_player) >= 3:
+                    value = _spearman(
+                        per_player["mean_score"].to_numpy(), per_player["rank"].to_numpy()
+                    )
+                    if value is not None:
+                        result["rank_spearman"] = value
+                        details["rank_level"] = "player"
+                        computed_player_level = True
+            else:
+                per_player = work.groupby("player", sort=False).agg(
+                    mean_score=("score", "mean"),
+                    rank=("rank", "median"),
+                    n_games=("score", "size"),
+                )
+                details["n_rank_players"] = int(len(per_player))
+                if len(per_player) >= 3:
+                    value = _spearman(
+                        per_player["mean_score"].to_numpy(), per_player["rank"].to_numpy()
+                    )
+                    if value is not None:
+                        result["rank_spearman"] = value
+                        details["rank_level"] = "player"
+                        computed_player_level = True
+    if not computed_player_level:
+        if role_values is not None:
+            role_corrs = {}
+            work_rows = pd.DataFrame(
+                {
+                    "role": role_values.to_numpy(),
+                    "score": valid_scores.to_numpy(),
+                    "rank": valid_ranks.to_numpy(),
+                }
+            )
+            for role_value, group in work_rows.groupby("role", sort=False):
+                if len(group) < 3:
+                    continue
+                value = _spearman(group["score"].to_numpy(), group["rank"].to_numpy())
+                if value is not None:
+                    role_corrs[str(role_value)] = value
+            if len(role_corrs) >= 2:
+                result["rank_spearman"] = _to_float_or_none(
+                    float(np.mean(list(role_corrs.values())))
+                )
+                details["rank_level"] = "row_role"
+                details["role_stratified"] = True
+                details["roles_used"] = list(role_corrs)
+                details["rank_spearman_by_role"] = role_corrs
+                computed_player_level = True
+        if not computed_player_level:
+            value = _spearman(valid_scores.to_numpy(), valid_ranks.to_numpy())
+            if value is not None:
+                result["rank_spearman"] = value
+                details["rank_level"] = "row"
+
+    # Adjacent tier AUC: average pairwise AUC for (tier k vs tier k+1).
+    int_ranks = valid_ranks.round().astype(int).to_numpy()
+    score_array = valid_scores.to_numpy()
+    pairs: dict[str, float] = {}
+    role_stratified_auc = False
+    if role_values is not None:
+        per_role_pairs: dict[str, dict[str, float]] = {}
+        for role_value in pd.unique(role_values.to_numpy()):
+            mask = role_values.to_numpy() == role_value
+            role_pairs = _adjacent_tier_aucs(int_ranks[mask], score_array[mask])
+            if role_pairs:
+                per_role_pairs[str(role_value)] = role_pairs
+        if len(per_role_pairs) >= 2:
+            all_pairs = sorted({k for p in per_role_pairs.values() for k in p})
+            for pair_key in all_pairs:
+                values = [p[pair_key] for p in per_role_pairs.values() if pair_key in p]
+                if values:
+                    pairs[pair_key] = float(np.mean(values))
+            if pairs:
+                role_stratified_auc = True
+                details["roles_used"] = sorted(
+                    set(details.get("roles_used", [])) | set(per_role_pairs)
+                )
+    if not role_stratified_auc:
+        pairs = _adjacent_tier_aucs(int_ranks, score_array)
+    details["adjacent_tier_pairs"] = pairs
+    if role_stratified_auc:
+        details["role_stratified"] = True
+    if pairs:
+        result["adjacent_tier_auc"] = _to_float_or_none(float(np.mean(list(pairs.values()))))
+    return result, details
+
+
+def compute_split_half_metrics(
+    stability_split: StabilityEvalSplit | None,
+    stability_scores: pd.Series,
+    *,
+    min_players: int = 10,
+) -> tuple[dict[str, float | None], pd.DataFrame, dict[str, Any]]:
+    """Split-Half stability: per-player mean score on even vs odd games.
+
+    Fewer than ``min_players`` (default 10) players with both halves available
+    -> metrics stay ``None`` with an explanatory ``details['reason']``.
+    """
+    result: dict[str, float | None] = {k: None for k in STABILITY_METRICS}
+    empty = pd.DataFrame(columns=["player_id", "even_score", "odd_score"])
+    details: dict[str, Any] = {"n_players": 0, "n_rows": 0}
+    if stability_split is None or stability_split.rows.empty:
+        details["reason"] = "no_stability_rows"
+        return result, empty, details
+    rows = stability_split.rows
+    if not stability_scores.index.is_unique:
+        raise ValueError("Stability score Series must have a unique index")
+    row_indices = rows["row_index"].to_numpy()
+    present_mask = rows["row_index"].isin(stability_scores.index).to_numpy()
+    missing_index = int((~present_mask).sum())
+    details["n_rows_expected"] = int(len(rows))
+    details["n_rows_missing_index"] = missing_index
+    if missing_index > 0:
+        warnings.warn(
+            f"Stability scores are missing {missing_index} of {len(rows)} cohort row indices; "
+            "pass full out-of-fold stability scores aligned to the full dataset.",
+            stacklevel=2,
+        )
+    aligned = stability_scores.reindex(row_indices).to_numpy(dtype=float)
+    work = pd.DataFrame(
+        {
+            "player_id": rows["player_id"].to_numpy(),
+            "parity": rows["parity"].to_numpy(),
+            "score": aligned,
+        }
+    ).dropna(subset=["score"])
+    details["n_rows"] = int(len(work))
+    details["score_coverage"] = (
+        float(len(work) / len(rows)) if len(rows) else 0.0
+    )
+    if work.empty or work["player_id"].nunique() < 2:
+        details["reason"] = "no_scores_for_stability_rows"
+        return result, empty, details
+    means = (
+        work.groupby(["player_id", "parity"], sort=False)["score"]
+        .mean()
+        .unstack("parity")
+    )
+    for column in ("even", "odd"):
+        if column not in means.columns:
+            means[column] = np.nan
+    means = means[["even", "odd"]].dropna()
+    details["n_players"] = int(len(means))
+    out = means.reset_index().rename(columns={"even": "even_score", "odd": "odd_score"})
+    out = out[["player_id", "even_score", "odd_score"]].reset_index(drop=True)
+    min_required = max(3, int(min_players))
+    if len(means) < min_required:
+        if len(means) < 3:
+            details["reason"] = "fewer_than_3_players_with_both_halves"
+        else:
+            details["reason"] = f"fewer_than_{min_required}_stability_players"
+        return result, out, details
+    even_values = means["even"].to_numpy(dtype=float)
+    odd_values = means["odd"].to_numpy(dtype=float)
+    result["split_half_r"] = _pearson(even_values, odd_values)
+    result["split_half_spearman"] = _spearman(even_values, odd_values)
+    if result["split_half_r"] is None:
+        details["reason"] = "constant_half_scores"
+    return result, out, details
+
+
+def compute_teammate_corr(
+    df: pd.DataFrame,
+    scores: pd.Series,
+    *,
+    match_col: str | None = "match_id",
+    team_col: str | None = "team_id",
+    n_teammates: int = 4,
+    seed: int = 42,
+) -> tuple[float | None, dict[str, Any]]:
+    """Correlation of own score with mean score of OTHER teammates (excludes self).
+
+    For a 5-player team with ``n_teammates=4`` this is the mean of the other
+    four allies in the same match/team; the player's own score is never part of
+    the teammate average (which would create artificial autocorrelation).
+    """
+    details: dict[str, Any] = {"n_pairs": 0, "n_teammates": int(n_teammates)}
+    match_name = _resolve_column(df, match_col, ("match_id", "game_id", "match"))
+    team_name = _resolve_column(df, team_col, ("team_id", "team", "team_side", "side"))
+    if match_name is None or team_name is None:
+        details["reason"] = "missing_match_or_team_column"
+        return None, details
+    if isinstance(scores, pd.Series):
+        if df.index.isin(scores.index).all():
+            score_array = pd.to_numeric(
+                scores.reindex(df.index), errors="coerce"
+            ).to_numpy(dtype=float)
+        else:
+            score_array = pd.to_numeric(scores, errors="coerce").to_numpy(dtype=float)
+    else:
+        score_array = np.asarray(scores, dtype=float).ravel()
+    if len(score_array) != len(df):
+        raise ValueError(
+            f"'scores' length ({len(score_array)}) does not match DataFrame rows ({len(df)})"
+        )
+    work = pd.DataFrame(
+        {
+            "match": df[match_name].to_numpy(),
+            "team": df[team_name].to_numpy(),
+            "score": score_array,
+        }
+    )
+    work = work[
+        work["match"].notna()
+        & work["team"].notna()
+        & np.isfinite(work["score"].to_numpy(dtype=float))
+    ]
+    if work.empty:
+        details["reason"] = "no_valid_rows"
+        return None, details
+    rng = np.random.default_rng(int(seed))
+    own: list[float] = []
+    mates: list[float] = []
+    for _, group in work.groupby(["match", "team"], sort=False):
+        values = group["score"].to_numpy(dtype=float)
+        m = len(values)
+        if m < 2:
+            continue
+        for pos in range(m):
+            pool = [j for j in range(m) if j != pos]
+            if len(pool) > n_teammates:
+                selected = rng.choice(pool, size=n_teammates, replace=False)
+                mate_mean = float(np.mean(values[selected]))
+            else:
+                mate_mean = float(np.mean(values[pool]))
+            own.append(float(values[pos]))
+            mates.append(mate_mean)
+    details["n_pairs"] = int(len(own))
+    if len(own) < 3:
+        details["reason"] = "fewer_than_3_pairs"
+        return None, details
+    corr = _pearson(np.asarray(own), np.asarray(mates))
+    if corr is None:
+        details["reason"] = "constant_scores"
+    return corr, details
+
+
+def compute_teacher_fidelity(
+    student_scores: Any,
+    teacher_scores: Any,
+) -> dict[str, float | None]:
+    """How closely a Student reproduces teacher scores (R² and Spearman)."""
+    result: dict[str, float | None] = {k: None for k in FIDELITY_METRICS}
+    student = np.asarray(student_scores, dtype=float).ravel()
+    teacher = np.asarray(teacher_scores, dtype=float).ravel()
+    if len(student) != len(teacher):
+        raise ValueError("student_scores and teacher_scores must have same length")
+    mask = np.isfinite(student) & np.isfinite(teacher)
+    student, teacher = student[mask], teacher[mask]
+    if len(student) < 3:
+        return result
+    if np.std(student) == 0 or np.std(teacher) == 0:
+        return result
+    result["teacher_fidelity_r2"] = _to_float_or_none(r2_score(teacher, student))
+    result["teacher_fidelity_spearman"] = _spearman(student, teacher)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Evaluation result & main function
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class EvaluationResult:
+    model_name: str
+    metrics: dict[str, float | None]
+    split_half_means: pd.DataFrame | None = None
+    details: dict[str, Any] = field(default_factory=dict)
+
+    def metric(self, name: str) -> float | None:
+        return self.metrics.get(name)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "model_name": self.model_name,
+            "metrics": dict(self.metrics),
+            "details": self.details,
+        }
+
+
+def evaluate_predictions(
+    model_name: str,
+    eval_df: pd.DataFrame,
+    scores: Any = None,
+    *,
+    score_col: str = "score",
+    win_prob: Any = None,
+    win_prob_col: str = "win_prob",
+    teacher_scores: Any = None,
+    teacher_col: str = "teacher_score",
+    win_col: str | None = None,
+    rank_col: str | None = None,
+    player_col: str | None = None,
+    match_col: str | None = None,
+    team_col: str | None = None,
+    stability_split: StabilityEvalSplit | None = None,
+    stability_df: pd.DataFrame | None = None,
+    stability_scores: Any = None,
+    stability_min_matches: int = 25,
+    stability_min_players: int = 10,
+    train_match_ids: Any = None,
+    cohort_col: str | None = None,
+    cohort_value: Any = "stability",
+    stability_time_col: str = "game_start_timestamp",
+    stability_player_col: str = "player_id",
+    stability_match_col: str = "match_id",
+    n_teammates: int = 4,
+    teammate_seed: int | None = None,
+    eval_seed: int = 42,
+) -> EvaluationResult:
+    """Compute all five metric groups for arbitrary model predictions."""
+    if not isinstance(eval_df, pd.DataFrame):
+        raise TypeError("eval_df must be a pandas DataFrame")
+    if eval_df.empty:
+        raise ValueError("eval_df is empty")
+    if not eval_df.index.is_unique:
+        raise ValueError("eval_df index must be unique (call reset_index(drop=True))")
+
+    # --- resolve score / win_prob / teacher -------------------------------
+    if scores is None:
+        if score_col not in eval_df.columns:
+            raise ValueError(
+                f"scores is None and column '{score_col}' is not present in eval_df"
+            )
+        scores = eval_df[score_col]
+    score_series = _as_float_series(scores, eval_df.index, "score")
+
+    if win_prob is None and win_prob_col in eval_df.columns:
+        win_prob = eval_df[win_prob_col]
+    win_prob_series = (
+        _as_float_series(win_prob, eval_df.index, "win_prob")
+        if win_prob is not None
+        else None
+    )
+    if teacher_scores is None and teacher_col in eval_df.columns:
+        teacher_scores = eval_df[teacher_col]
+    teacher_series = (
+        _as_float_series(teacher_scores, eval_df.index, "teacher_scores")
+        if teacher_scores is not None
+        else None
+    )
+
+    win_name = _resolve_column(eval_df, win_col, ("win", "is_win", "victory", "game_result", "result"))
+    player_name = _resolve_column(
+        eval_df, player_col, ("player_id", "puuid", "summoner_id", "account_id")
+    )
+    match_name = _resolve_column(eval_df, match_col, ("match_id", "game_id", "match"))
+    team_name = _resolve_column(eval_df, team_col, ("team_id", "team", "team_side", "side"))
+
+    metrics: dict[str, float | None] = {key: None for key in ALL_METRICS}
+    details: dict[str, Any] = {
+        "n_eval": int(len(eval_df)),
+        "eval_seed": int(eval_seed),
+    }
+
+    # 1. Win prediction / calibration --------------------------------------
+    if win_name is not None and win_prob_series is not None:
+        win_metrics = compute_win_metrics(eval_df[win_name].to_numpy(), win_prob_series.to_numpy())
+        metrics.update(win_metrics)
+        details["win_reason"] = None if win_metrics["win_roc_auc"] is not None else "single_class_or_empty"
+    else:
+        details["win_reason"] = "missing_win_column_or_win_prob"
+
+    # 2. Rank discrimination ------------------------------------------------
+    rank_metrics, rank_details = compute_rank_metrics(
+        eval_df, score_series, rank_col=rank_col, player_col=player_name
+    )
+    metrics.update(rank_metrics)
+    details["rank"] = rank_details
+
+    # 3. Split-Half stability ----------------------------------------------
+    if stability_df is None:
+        stab_frame = eval_df
+    else:
+        stab_frame = stability_df
+    if stability_scores is None:
+        stab_score_series = score_series
+    elif isinstance(stability_scores, pd.Series):
+        if stab_frame.index.isin(stability_scores.index).all():
+            # Align by index (safe even if the Series rows are reordered).
+            stab_score_series = pd.to_numeric(
+                stability_scores.reindex(stab_frame.index), errors="coerce"
+            ).astype(float)
+            stab_score_series.name = "stability_scores"
+        elif len(stability_scores) == len(stab_frame):
+            stab_score_series = _as_float_series(
+                stability_scores, stab_frame.index, "stability_scores"
+            )
+        else:
+            # allow passing a full-dataset score Series with stability_split only
+            stab_score_series = pd.to_numeric(
+                stability_scores, errors="coerce"
+            ).astype(float)
+    else:
+        stab_score_series = _as_float_series(
+            stability_scores, stab_frame.index, "stability_scores"
+        )
+
+    if stability_split is None:
+        try:
+            stability_split = make_stability_eval(
+                stab_frame,
+                min_matches=int(stability_min_matches),
+                cohort_col=cohort_col,
+                cohort_value=cohort_value,
+                player_col=stability_player_col,
+                match_col=stability_match_col,
+                time_col=stability_time_col,
+            )
+        except (MissingCohortError, KeyError, ValueError) as exc:
+            stability_split = None
+            details["stability_reason"] = str(exc)
+
+    # Strictly out-of-sample check: no stability match may be in train.
+    if train_match_ids is not None and stability_split is not None and not stability_split.rows.empty:
+        train_set = {str(v) for v in list(train_match_ids)}
+        stability_ids = set(stability_split.rows["match_id"].astype(str).tolist())
+        overlap = stability_ids & train_set
+        details["stability_out_of_sample_check"] = {
+            "checked": True,
+            "n_train_match_ids": int(len(train_set)),
+            "n_stability_match_ids": int(len(stability_ids)),
+            "n_overlap": int(len(overlap)),
+            "ok": len(overlap) == 0,
+        }
+        if overlap:
+            sample = sorted(overlap)[:5]
+            raise AssertionError(
+                f"Stability leakage: {len(overlap)} stability match_id(s) were "
+                f"present in train (e.g. {sample})"
+            )
+    else:
+        details["stability_out_of_sample_check"] = {
+            "checked": False,
+            "reason": "train_match_ids_not_provided_or_empty_stability",
+        }
+
+    n_stability_players = (
+        int(len(stability_split.player_ids)) if stability_split is not None else 0
+    )
+    details["n_stability_players"] = n_stability_players
+    stability_empty = (
+        stability_split is None
+        or stability_split.rows.empty
+        or n_stability_players < int(stability_min_players)
+    )
+    if not stability_empty:
+        try:
+            half_metrics, half_means, half_details = compute_split_half_metrics(
+                stability_split, stab_score_series, min_players=int(stability_min_players)
+            )
+            metrics.update(half_metrics)
+            details["stability"] = half_details
+        except (KeyError, ValueError) as exc:
+            half_means = pd.DataFrame(columns=["player_id", "even_score", "odd_score"])
+            details["stability"] = {"reason": str(exc)}
+    else:
+        half_means = pd.DataFrame(columns=["player_id", "even_score", "odd_score"])
+        if stability_split is None and "stability_reason" in details:
+            reason = str(details["stability_reason"])
+        elif stability_split is None or stability_split.rows.empty:
+            reason = "empty_stability_eval"
+        else:
+            reason = (
+                f"fewer_than_{int(stability_min_players)}_stability_players"
+                f" (n_players={n_stability_players}, "
+                f"min_matches={int(stability_min_matches)})"
+            )
+        details["stability"] = {
+            "reason": reason,
+            "n_players": n_stability_players,
+            "split_half_r": None,
+            "split_half_spearman": None,
+        }
+        details["stability_reason"] = reason
+        warnings.warn(
+            "Stability evaluation skipped (split_half_r/split_half_spearman = None): "
+            + reason
+        )
+    if stability_split is not None:
+        details["stability_summary"] = stability_split.summary()
+    details["stability_reason"] = details.get("stability", {}).get("reason")
+
+    # 4. Teammate independence --------------------------------------------
+    mate_seed = int(teammate_seed if teammate_seed is not None else eval_seed)
+    teammate_corr, teammate_details = compute_teammate_corr(
+        eval_df,
+        score_series,
+        match_col=match_name,
+        team_col=team_name,
+        n_teammates=n_teammates,
+        seed=mate_seed,
+    )
+    metrics["teammate_corr"] = teammate_corr
+    details["teammate"] = teammate_details
+
+    # 5. Teacher fidelity (Student distillation) ---------------------------
+    if teacher_series is not None:
+        fidelity = compute_teacher_fidelity(score_series.to_numpy(), teacher_series.to_numpy())
+        metrics.update(fidelity)
+        details["fidelity_reason"] = (
+            None if fidelity["teacher_fidelity_r2"] is not None else "constant_or_too_few"
+        )
+    else:
+        details["fidelity_reason"] = "no_teacher_scores"
+
+    # Normalise metric values (NaN/inf -> None)
+    metrics = {key: _to_float_or_none(metrics.get(key)) for key in ALL_METRICS}
+    split_half_means = half_means if half_means is not None and len(half_means) else None
+    return EvaluationResult(
+        model_name=model_name,
+        metrics=metrics,
+        split_half_means=split_half_means,
+        details=details,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Leaderboard
+# ---------------------------------------------------------------------------
+
+
+def load_leaderboard(leaderboard_path: str | Path | None = None) -> pd.DataFrame:
+    """Load reports/leaderboard.csv (empty frame with schema if missing)."""
+    path = Path(leaderboard_path) if leaderboard_path is not None else LEADERBOARD_PATH
+    if not path.exists():
+        return pd.DataFrame(columns=LEADERBOARD_COLUMNS)
+    try:
+        frame = pd.read_csv(path)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame(columns=LEADERBOARD_COLUMNS)
+    for column in LEADERBOARD_COLUMNS:
+        if column not in frame.columns:
+            frame[column] = np.nan
+    ordered = LEADERBOARD_COLUMNS + [c for c in frame.columns if c not in LEADERBOARD_COLUMNS]
+    return frame[ordered]
+
+
+def update_leaderboard(
+    row: Mapping[str, Any],
+    leaderboard_path: str | Path | None = None,
+    *,
+    replace_by_model: bool = True,
+) -> pd.DataFrame:
+    """Upsert one model row into the leaderboard CSV (atomic write)."""
+    path = Path(leaderboard_path) if leaderboard_path is not None else LEADERBOARD_PATH
+    raw = dict(row)
+    if isinstance(raw.get("metrics"), Mapping):
+        nested = dict(raw.pop("metrics"))
+        raw = {**raw, **nested}
+    model_name = str(raw.get("model_name") or "").strip()
+    if not model_name:
+        raise ValueError("Leaderboard row requires a non-empty model_name")
+
+    existing = load_leaderboard(path) if path.exists() else pd.DataFrame(columns=LEADERBOARD_COLUMNS)
+    # Normalise existing frame columns to canonical + extras.
+    extra_cols = [c for c in existing.columns if c not in LEADERBOARD_COLUMNS]
+    all_cols = LEADERBOARD_COLUMNS + extra_cols
+    if not existing.empty:
+        existing = existing.reindex(columns=all_cols)
+
+    defaults: dict[str, Any] = {
+        "timestamp": utc_now_iso(),
+        "run_id": "",
+        "experiment_name": "",
+        "model_name": model_name,
+        "model_type": "",
+        "data_source": "",
+        "dataset_tag": "",
+        "n_train_matches": np.nan,
+        "n_train_rows": np.nan,
+        "n_val_matches": np.nan,
+        "n_test_matches": np.nan,
+        "n_stability_players": np.nan,
+        "split_seed": np.nan,
+        "n_test": np.nan,
+        "note": "",
+        "report_path": "",
+        "experiment_dir": "",
+    }
+    record: dict[str, Any] = {}
+    for column in all_cols:
+        if column in raw:
+            value = raw[column]
+        elif column in defaults:
+            value = defaults[column]
+        elif column in ALL_METRICS:
+            value = np.nan
+        else:
+            value = np.nan
+        if column in _NUMERIC_LEADERBOARD_COLUMNS:
+            value = np.nan if value is None else value
+            try:
+                value = float(value) if column in ALL_METRICS else value
+            except (TypeError, ValueError):
+                value = np.nan
+            if isinstance(value, float) and np.isnan(value):
+                value = np.nan
+        else:
+            if value is None or (isinstance(value, float) and np.isnan(value)):
+                value = ""
+        record[column] = value
+    new_row = pd.DataFrame([record], columns=all_cols)
+
+    frames = []
+    if not existing.empty:
+        filtered = existing
+        if replace_by_model:
+            filtered = filtered[filtered["model_name"].astype(str) != model_name]
+        frames.append(filtered)
+    frames.append(new_row)
+    combined = pd.concat(frames, ignore_index=True)
+    # Sort: best win ROC-AUC first, then rank Spearman; missing metrics last.
+    sort_auc = pd.to_numeric(combined["win_roc_auc"], errors="coerce")
+    sort_rank = pd.to_numeric(combined["rank_spearman"], errors="coerce")
+    combined = combined.assign(_sort_auc=sort_auc, _sort_rank=sort_rank)
+    combined = combined.sort_values(
+        ["_sort_auc", "_sort_rank", "model_name"],
+        ascending=[False, False, True],
+        na_position="last",
+        kind="mergesort",
+    ).drop(columns=["_sort_auc", "_sort_rank"]).reset_index(drop=True)
+    combined = combined[all_cols]
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    combined.to_csv(tmp, index=False, encoding="utf-8")
+    os.replace(tmp, path)
+    return combined
+
+
+# ---------------------------------------------------------------------------
+# Validation Harness
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class HarnessRunResult:
+    result: EvaluationResult
+    run_id: str
+    figures: dict[str, Path] = field(default_factory=dict)
+    run_info: Any | None = None
+    leaderboard_row: dict[str, Any] = field(default_factory=dict)
+
+
+class ValidationHarness:
+    """Single entry point: metrics + figures + tracking + leaderboard."""
+
+    def __init__(
+        self,
+        workspace_root: str | Path | None = None,
+        *,
+        leaderboard_path: str | Path | None = None,
+        seed: int = 42,
+        data_source: str | None = None,
+        tracker: Any | None = None,
+    ) -> None:
+        self.root = Path(workspace_root).resolve() if workspace_root else ML_LAB_ROOT
+        self.leaderboard_path = (
+            Path(leaderboard_path)
+            if leaderboard_path is not None
+            else self.root / "reports" / "leaderboard.csv"
+        )
+        self.seed = int(seed)
+        self.data_source = data_source
+        self.tracker = tracker
+
+    # -- helpers -----------------------------------------------------------
+    def _build_leaderboard_row(
+        self,
+        result: EvaluationResult,
+        *,
+        model_type: str,
+        experiment_name: str,
+        note: str,
+        n_eval: int,
+        run_id: str,
+        report_path: str,
+        experiment_dir: str,
+        timestamp: str,
+        split_seed: int | None,
+        data_source: str | None,
+        dataset_tag: str | None = None,
+        n_train_matches: int | None = None,
+        n_train_rows: int | None = None,
+        n_val_matches: int | None = None,
+        n_test_matches: int | None = None,
+        n_stability_players: int | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "timestamp": timestamp,
+            "run_id": run_id,
+            "experiment_name": experiment_name,
+            "model_name": result.model_name,
+            "model_type": model_type,
+            "data_source": data_source or "",
+            "dataset_tag": dataset_tag or "",
+            "n_train_matches": n_train_matches,
+            "n_train_rows": n_train_rows,
+            "n_val_matches": n_val_matches,
+            "n_test_matches": n_test_matches,
+            "n_stability_players": n_stability_players,
+            "split_seed": split_seed if split_seed is not None else self.seed,
+            "n_test": n_eval,
+            **result.metrics,
+            "note": note,
+            "report_path": report_path,
+            "experiment_dir": experiment_dir,
+        }
+
+    def evaluate(
+        self,
+        model_name: str,
+        eval_df: pd.DataFrame,
+        scores: Any = None,
+        *,
+        win_prob: Any = None,
+        teacher_scores: Any = None,
+        model_type: str = "generic",
+        experiment_name: str = "adhoc",
+        note: str = "",
+        run_id: str = "",
+        split_seed: int | None = None,
+        data_source: str | None = None,
+        dataset_tag: str | None = None,
+        n_train_matches: int | None = None,
+        n_train_rows: int | None = None,
+        n_val_matches: int | None = None,
+        n_test_matches: int | None = None,
+        n_stability_players: int | None = None,
+        update_table: bool = True,
+        **eval_kwargs: Any,
+    ) -> EvaluationResult:
+        """Compute metrics and upsert a leaderboard row (no tracker/plots)."""
+        eval_kwargs.setdefault("eval_seed", self.seed)
+        result = evaluate_predictions(
+            model_name,
+            eval_df,
+            scores,
+            win_prob=win_prob,
+            teacher_scores=teacher_scores,
+            **eval_kwargs,
+        )
+        if update_table:
+            if n_stability_players is None:
+                n_stability_players = result.details.get(
+                    "n_stability_players"
+                ) or (result.details.get("stability_summary") or {}).get("n_players")
+            row = self._build_leaderboard_row(
+                result,
+                model_type=model_type,
+                experiment_name=experiment_name,
+                note=note,
+                n_eval=len(eval_df),
+                run_id=run_id,
+                report_path="",
+                experiment_dir="",
+                timestamp=utc_now_iso(),
+                split_seed=split_seed,
+                data_source=data_source if data_source is not None else self.data_source,
+                dataset_tag=dataset_tag,
+                n_train_matches=n_train_matches,
+                n_train_rows=n_train_rows,
+                n_val_matches=n_val_matches,
+                n_test_matches=n_test_matches,
+                n_stability_players=n_stability_players,
+            )
+            update_leaderboard(row, self.leaderboard_path, replace_by_model=True)
+        return result
+
+    # -- full pipeline -----------------------------------------------------
+    def run(
+        self,
+        model_name: str,
+        eval_df: pd.DataFrame,
+        scores: Any = None,
+        *,
+        win_prob: Any = None,
+        teacher_scores: Any = None,
+        model_type: str = "generic",
+        experiment_name: str = "adhoc",
+        note: str = "",
+        config: Mapping[str, Any] | None = None,
+        tracker: Any | None = None,
+        model: Any = None,
+        artifacts: Mapping[str, Any] | None = None,
+        extra_figures: Sequence[str | Path] | None = None,
+        feature_importance: pd.DataFrame | None = None,
+        timeline: Any | None = None,
+        make_plots: bool = True,
+        figure_dir: str | Path | None = None,
+        plot_title: str | None = None,
+        split_seed: int | None = None,
+        data_source: str | None = None,
+        dataset_tag: str | None = None,
+        n_train_matches: int | None = None,
+        n_train_rows: int | None = None,
+        n_val_matches: int | None = None,
+        n_test_matches: int | None = None,
+        n_stability_players: int | None = None,
+        run_id: str | None = None,
+        details: Mapping[str, Any] | None = None,
+        update_table: bool = True,
+        **eval_kwargs: Any,
+    ) -> HarnessRunResult:
+        """Evaluate, plot, track (config/metrics/artifacts/log) and upsert."""
+        eval_kwargs.setdefault("eval_seed", self.seed)
+        result = evaluate_predictions(
+            model_name,
+            eval_df,
+            scores,
+            win_prob=win_prob,
+            teacher_scores=teacher_scores,
+            **eval_kwargs,
+        )
+        merged_details = dict(result.details)
+        if details:
+            merged_details.update(dict(details))
+        result.details = merged_details
+
+        # Resolve optional split/scaling metadata from details/config when
+        # not passed explicitly (keeps leaderboard/log columns populated).
+        meta_sources: dict[str, Any] = {}
+        cfg_dict = dict(config or {})
+        for key, value in cfg_dict.items():
+            if isinstance(value, Mapping):
+                for nested_key, nested_value in value.items():
+                    if nested_key not in {"seed", "target_col", "group_col", "rank_col"}:
+                        meta_sources.setdefault(nested_key, nested_value)
+            meta_sources.setdefault(key, value)
+        meta_sources.update({k: v for k, v in merged_details.items() if k not in meta_sources})
+        stab_summary = merged_details.get("stability_summary") or {}
+
+        def _resolve_meta(name: str, current: Any) -> Any:
+            if current is not None:
+                return current
+            for source in (merged_details, meta_sources, cfg_dict):
+                if source.get(name) is not None:
+                    return source.get(name)
+            if name == "n_stability_players":
+                return (
+                    merged_details.get("n_stability_players")
+                    if merged_details.get("n_stability_players") is not None
+                    else stab_summary.get("n_players")
+                )
+            return None
+
+        dataset_tag = _resolve_meta("dataset_tag", dataset_tag)
+        n_train_matches = _resolve_meta("n_train_matches", n_train_matches)
+        n_train_rows = _resolve_meta("n_train_rows", n_train_rows)
+        n_val_matches = _resolve_meta("n_val_matches", n_val_matches)
+        n_test_matches = _resolve_meta("n_test_matches", n_test_matches)
+        n_stability_players = _resolve_meta("n_stability_players", n_stability_players)
+
+        # --- standard figures --------------------------------------------
+        figures: dict[str, Path] = {}
+        if make_plots:
+            figures.update(
+                self._make_plots(
+                    model_name=model_name,
+                    eval_df=eval_df,
+                    scores=scores,
+                    win_prob=win_prob,
+                    result=result,
+                    feature_importance=feature_importance,
+                    timeline=timeline,
+                    figure_dir=Path(figure_dir)
+                    if figure_dir is not None
+                    else self.root / "reports" / "figures" / slugify(experiment_name),
+                    plot_title=plot_title or model_name,
+                    eval_kwargs=eval_kwargs,
+                )
+            )
+        if extra_figures:
+            for path in extra_figures:
+                p = Path(path)
+                if p.exists():
+                    figures[p.stem] = p
+                else:
+                    warnings.warn(f"Extra figure does not exist and was skipped: {p}")
+
+        # --- tracker ------------------------------------------------------
+        tracker_obj = tracker if tracker is not None else self.tracker
+        run_info = None
+        resolved_data_source = (
+            data_source if data_source is not None else (self.data_source or "")
+        )
+        if tracker_obj is not None:
+            run_info = tracker_obj.log_run(
+                model_name=model_name,
+                experiment_name=experiment_name,
+                model_type=model_type,
+                metrics=dict(result.metrics),
+                details=dict(result.details),
+                config=dict(config) if config is not None else {},
+                note=note,
+                figures=list(figures.values()),
+                model=model,
+                artifacts=artifacts,
+                run_id=run_id,
+                data_source=resolved_data_source,
+                dataset_tag=dataset_tag,
+                n_train_matches=n_train_matches,
+                n_train_rows=n_train_rows,
+                n_val_matches=n_val_matches,
+                n_test_matches=n_test_matches,
+                n_stability_players=n_stability_players,
+            )
+            resolved_run_id = run_info.run_id
+            report_path = run_info.report_rel
+            experiment_dir = f"experiments/{run_info.run_dir.name}"
+            timestamp = run_info.timestamp
+        else:
+            resolved_run_id = run_id or (
+                datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
+            )
+            report_path = ""
+            experiment_dir = ""
+            timestamp = utc_now_iso()
+
+        row = self._build_leaderboard_row(
+            result,
+            model_type=model_type,
+            experiment_name=experiment_name,
+            note=note,
+            n_eval=len(eval_df),
+            run_id=resolved_run_id,
+            report_path=report_path,
+            experiment_dir=experiment_dir,
+            timestamp=timestamp,
+            split_seed=split_seed,
+            data_source=resolved_data_source,
+            dataset_tag=dataset_tag,
+            n_train_matches=n_train_matches,
+            n_train_rows=n_train_rows,
+            n_val_matches=n_val_matches,
+            n_test_matches=n_test_matches,
+            n_stability_players=n_stability_players,
+        )
+        if update_table:
+            update_leaderboard(row, self.leaderboard_path, replace_by_model=True)
+        return HarnessRunResult(
+            result=result,
+            run_id=resolved_run_id,
+            figures=figures,
+            run_info=run_info,
+            leaderboard_row=row,
+        )
+
+    def _make_plots(
+        self,
+        *,
+        model_name: str,
+        eval_df: pd.DataFrame,
+        scores: Any,
+        win_prob: Any,
+        result: EvaluationResult,
+        feature_importance: pd.DataFrame | None,
+        timeline: Any | None,
+        figure_dir: Path,
+        plot_title: str,
+        eval_kwargs: Mapping[str, Any],
+    ) -> dict[str, Path]:
+        from . import plotting  # lazy import keeps metric-only usage light
+
+        figure_dir.mkdir(parents=True, exist_ok=True)
+        slug = slugify(model_name)
+        figures: dict[str, Path] = {}
+
+        plot_df = eval_df.copy()
+        if scores is None:
+            score_col = eval_kwargs.get("score_col", "score")
+        else:
+            score_col = "score"
+            array = (
+                pd.to_numeric(scores.to_numpy(), errors="coerce")
+                if isinstance(scores, pd.Series)
+                else np.asarray(scores, dtype=float).ravel()
+            )
+            plot_df["score"] = np.asarray(array, dtype=float)
+        if win_prob is not None and "win_prob" not in plot_df.columns:
+            array = (
+                pd.to_numeric(win_prob.to_numpy(), errors="coerce")
+                if isinstance(win_prob, pd.Series)
+                else np.asarray(win_prob, dtype=float).ravel()
+            )
+            plot_df["win_prob"] = np.asarray(array, dtype=float)
+
+        title = f"{plot_title}: "
+
+        # 1) score distribution by rank
+        try:
+            path = figure_dir / f"{slug}_score_distribution.png"
+            figures[path.stem] = plotting.plot_score_distribution(
+                plot_df,
+                score_col=score_col,
+                rank_col=eval_kwargs.get("rank_col"),
+                out_path=path,
+                title=title + "score distribution by rank",
+            )
+        except Exception as exc:  # pragma: no cover - optional plot
+            warnings.warn(f"Score distribution plot skipped: {exc}")
+
+        # 2) calibration curve
+        win_name = _resolve_column(
+            plot_df, eval_kwargs.get("win_col"), ("win", "is_win", "victory")
+        )
+        if win_name is not None and "win_prob" in plot_df.columns:
+            try:
+                path = figure_dir / f"{slug}_calibration.png"
+                figures[path.stem] = plotting.plot_calibration_curve(
+                    plot_df,
+                    y_true=win_name,
+                    y_prob="win_prob",
+                    out_path=path,
+                    title=title + "calibration (reliability diagram)",
+                )
+            except Exception as exc:  # pragma: no cover
+                warnings.warn(f"Calibration plot skipped: {exc}")
+
+        # 3) Split-Half scatter
+        if result.split_half_means is not None and len(result.split_half_means) >= 2:
+            try:
+                path = figure_dir / f"{slug}_split_half.png"
+                figures[path.stem] = plotting.plot_split_half_scatter(
+                    result.split_half_means,
+                    out_path=path,
+                    title=title + "Split-Half stability (even vs odd games)",
+                    r=result.metrics.get("split_half_r"),
+                    rho=result.metrics.get("split_half_spearman"),
+                )
+            except Exception as exc:  # pragma: no cover
+                warnings.warn(f"Split-Half plot skipped: {exc}")
+
+        # 4) top features (SHAP/EBM/tree/linear importance frame)
+        if feature_importance is not None and len(feature_importance) > 0:
+            try:
+                path = figure_dir / f"{slug}_top20_features.png"
+                label = None
+                if hasattr(feature_importance, "attrs"):
+                    label = feature_importance.attrs.get("importance_label")
+                figures[path.stem] = plotting.plot_top_features(
+                    feature_importance,
+                    out_path=path,
+                    top_n=20,
+                    title=title + "top features",
+                    value_label=label,
+                )
+            except Exception as exc:  # pragma: no cover
+                warnings.warn(f"Top features plot skipped: {exc}")
+
+        # 5) timeline / Eval Bar template for VAEP-like models
+        if timeline is not None:
+            try:
+                path = figure_dir / f"{slug}_timeline.png"
+                if isinstance(timeline, Mapping):
+                    timeline_df = timeline.get("timeline", timeline.get("df"))
+                    events = timeline.get("events")
+                elif isinstance(timeline, tuple) and len(timeline) == 2:
+                    timeline_df, events = timeline
+                else:
+                    timeline_df, events = timeline, None
+                figures[path.stem] = plotting.plot_win_probability_timeline(
+                    timeline_df,
+                    events=events,
+                    out_path=path,
+                    title=title + "win probability timeline",
+                )
+            except Exception as exc:  # pragma: no cover
+                warnings.warn(f"Timeline plot skipped: {exc}")
+        return figures

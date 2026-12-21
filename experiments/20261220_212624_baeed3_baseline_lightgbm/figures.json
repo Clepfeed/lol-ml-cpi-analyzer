@@ -1,0 +1,7 @@
+{
+  "baseline_lightgbm_score_distribution": "../../reports/figures/01_baseline_logreg_lgbm/baseline_lightgbm_score_distribution.png",
+  "baseline_lightgbm_calibration": "../../reports/figures/01_baseline_logreg_lgbm/baseline_lightgbm_calibration.png",
+  "baseline_lightgbm_split_half": "../../reports/figures/01_baseline_logreg_lgbm/baseline_lightgbm_split_half.png",
+  "baseline_lightgbm_top20_features": "../../reports/figures/01_baseline_logreg_lgbm/baseline_lightgbm_top20_features.png",
+  "timeline_template": "../../reports/figures/01_baseline_logreg_lgbm/timeline_template.png"
+}

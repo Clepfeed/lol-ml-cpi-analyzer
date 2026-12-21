@@ -1,0 +1,99 @@
+{
+  "run_id": "20261220_212619_f464bf",
+  "model_name": "benchmark_0_cpi_heuristic",
+  "model_type": "heuristic_benchmark",
+  "experiment_name": "00_cpi_benchmark",
+  "timestamp": "2026-12-20T21:26:19Z",
+  "data_source": "demo_player_match.parquet (SYNTHETIC DEMO)",
+  "note": "Benchmark #0: copied CPI v2.0 heuristic; Platt calibration fitted on train only | data=demo_player_match.parquet (SYNTHETIC DEMO) — SYNTHETIC DEMO, not real results",
+  "metrics": {
+    "win_roc_auc": 0.763906611570248,
+    "win_logloss": 0.5781707597922447,
+    "win_brier": 0.19763261216096106,
+    "rank_spearman": 0.734976917059425,
+    "adjacent_tier_auc": 0.6094961485430996,
+    "split_half_r": 0.9642710601320478,
+    "split_half_spearman": 0.9642999278388841,
+    "teammate_corr": 0.3167028647103548,
+    "teacher_fidelity_r2": null,
+    "teacher_fidelity_spearman": null
+  },
+  "details": {
+    "n_eval": 2200,
+    "eval_seed": 42,
+    "win_reason": null,
+    "rank": {
+      "rank_level": "player",
+      "n_rank_rows": 2200,
+      "n_rank_players": 817,
+      "adjacent_tier_pairs": {
+        "1v2": 0.6475462962962963,
+        "2v3": 0.5590621319199058,
+        "3v4": 0.6375472512120962,
+        "4v5": 0.5987562231466957,
+        "5v6": 0.6123400541862423,
+        "6v7": 0.6364815979867883,
+        "7v8": 0.6015295358649789,
+        "8v9": 0.6265822784810127,
+        "9v10": 0.5656199677938809
+      },
+      "tier_counts": {
+        "Iron": 135,
+        "Bronze": 240,
+        "Silver": 283,
+        "Gold": 344,
+        "Platinum": 341,
+        "Emerald": 289,
+        "Diamond": 264,
+        "Master": 158,
+        "Grandmaster": 92,
+        "Challenger": 54
+      }
+    },
+    "stability": {
+      "n_players": 140,
+      "n_rows": 4224
+    },
+    "stability_summary": {
+      "n_players": 140,
+      "n_rows": 4224,
+      "n_even": 2148,
+      "n_odd": 2076,
+      "min_matches": 25,
+      "min_games_per_player": 26,
+      "max_games_per_player": 35
+    },
+    "stability_reason": null,
+    "teammate": {
+      "n_pairs": 2200,
+      "n_teammates": 4
+    },
+    "fidelity_reason": "no_teacher_scores",
+    "cpi_valid_rows": 11000,
+    "cpi_nan_rows": 0,
+    "calibration": {
+      "method": "platt_logistic_regression",
+      "C": 1.0,
+      "fitted_on": "train",
+      "fitted": true,
+      "coef": 0.0842593532728781,
+      "intercept": -4.946548358232653,
+      "n_train_rows": 6600
+    },
+    "model_family": "heuristic_cpi_v2"
+  },
+  "config_path": "config.json",
+  "model_path": "model.joblib",
+  "figures": {
+    "benchmark_0_cpi_heuristic_score_distribution": "../../reports/figures/00_cpi_benchmark/benchmark_0_cpi_heuristic_score_distribution.png",
+    "benchmark_0_cpi_heuristic_calibration": "../../reports/figures/00_cpi_benchmark/benchmark_0_cpi_heuristic_calibration.png",
+    "benchmark_0_cpi_heuristic_split_half": "../../reports/figures/00_cpi_benchmark/benchmark_0_cpi_heuristic_split_half.png",
+    "timeline_template": "../../reports/figures/00_cpi_benchmark/timeline_template.png"
+  },
+  "artifacts": {
+    "predictions_test.parquet": "artifacts/predictions_test.parquet",
+    "cpi_scores_all.parquet": "artifacts/cpi_scores_all.parquet",
+    "split_summary.json": "artifacts/split_summary.json",
+    "calibration.json": "artifacts/calibration.json"
+  }
+}

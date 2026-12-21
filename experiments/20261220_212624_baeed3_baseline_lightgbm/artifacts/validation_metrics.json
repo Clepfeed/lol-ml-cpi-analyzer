@@ -1,0 +1,7 @@
+{
+  "train_roc_auc": 1.0,
+  "val_roc_auc": 0.9941553719008265,
+  "n_train": 6600,
+  "n_val": 2200,
+  "n_test": 2200
+}

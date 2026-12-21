@@ -1,0 +1,32 @@
+# Benchmark #0: current heuristic CPI v2.0 (copied from dashboard/app.py).
+experiment_name: 00_cpi_benchmark
+model_name: benchmark_0_cpi_heuristic
+model_type: heuristic_benchmark
+
+split:
+  group_col: match_id        # strict match-level grouping (no player leakage)
+  target_col: win
+  test_size: 0.20            # share of all matches -> test (GroupShuffleSplit)
+  val_size: 0.25             # share of remaining dev matches -> val (4 folds of StratifiedGroupKFold)
+  seed: 42
+  stratify: true
+  rank_col: player_rank
+
+calibration:
+  # CPI is a 0..100 skill score; Platt scaling on TRAIN rows only turns it into P(win).
+  method: platt
+  C: 1.0
+
+stability:
+  min_matches: 25
+  cohort_col: cohort
+  cohort_value: stability
+  time_col: game_start_timestamp
+  player_col: player_id
+  match_col: match_id
+
+teammate:
+  n_teammates: 4
+  seed: 42
+
+note: "Benchmark #0: copied CPI v2.0 heuristic; Platt calibration fitted on train only"

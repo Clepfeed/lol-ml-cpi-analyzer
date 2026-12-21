@@ -1,0 +1,29 @@
+# Real datasets are never committed (Riot API policy + size).
+# The synthetic demo is kept so the lab runs out of the box.
+data/*
+!data/README.md
+!data/demo_player_match.parquet
+!data/snapshot_meta.json
+
+# Model binaries and prediction artifacts (regenerate via run_baseline.py)
+*.joblib
+*.pkl
+experiments/**/artifacts/*.parquet
+experiments/**/artifacts/*.npz
+
+# Python caches / virtualenvs
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+
+# Secrets / editors / OS
+.env
+.env.*
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.tmp

@@ -1,0 +1,17 @@
+{
+  "seed": 42,
+  "group_col": "match_id",
+  "test_size": 0.2,
+  "val_size": 0.25,
+  "stratify": true,
+  "n_val_folds": 4,
+  "method": "stratified_group_kfold",
+  "n_rows": 11000,
+  "n_groups": 1100,
+  "n_train_groups": 660,
+  "n_val_groups": 220,
+  "n_test_groups": 220,
+  "n_train": 6600,
+  "n_val": 2200,
+  "n_test": 2200
+}

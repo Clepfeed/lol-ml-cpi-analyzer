@@ -1,0 +1,54 @@
+# Experiment 01: LightGBM baseline on the same clean features/split as LogReg.
+experiment_name: 01_baseline_logreg_lgbm
+model_name: baseline_lightgbm
+model_type: lightgbm
+
+features:
+  target: win
+  mode: auto
+  include: null
+  categorical:
+    - position
+    - champion
+  extra_exclude: []
+  scale_numeric: false       # trees do not need scaling; median impute + one-hot still applied
+  one_hot_min_frequency: 30
+
+model:
+  n_estimators: 600
+  learning_rate: 0.03
+  num_leaves: 31
+  max_depth: -1
+  min_child_samples: 40
+  subsample: 0.8
+  subsample_freq: 1
+  colsample_bytree: 0.8
+  reg_alpha: 0.1
+  reg_lambda: 1.0
+  n_jobs: -1
+  random_state: 42
+  verbose: -1
+
+split:
+  group_col: match_id
+  target_col: win
+  test_size: 0.20
+  val_size: 0.25
+  seed: 42
+  stratify: true
+  rank_col: player_rank
+
+stability:
+  min_matches: 25
+  cohort_col: cohort
+  cohort_value: stability
+  time_col: game_start_timestamp
+  player_col: player_id
+  match_col: match_id
+  oof_n_splits: 5          # strict match-grouped out-of-fold CV for stability scores
+
+teammate:
+  n_teammates: 4
+  seed: 42
+
+note: "Stage 1 baseline: LightGBM (600 trees, lr=0.03, num_leaves=31), auto features minus leaky"

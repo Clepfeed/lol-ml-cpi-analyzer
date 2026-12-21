@@ -1,0 +1,9 @@
+{
+  "method": "platt_logistic_regression",
+  "C": 1.0,
+  "fitted_on": "train",
+  "fitted": true,
+  "coef": 0.0842593532728781,
+  "intercept": -4.946548358232653,
+  "n_train_rows": 6600
+}

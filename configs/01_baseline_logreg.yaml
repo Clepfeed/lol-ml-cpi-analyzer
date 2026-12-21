@@ -1,0 +1,46 @@
+# Experiment 01: clean LogisticRegression baseline on non-leaky features.
+experiment_name: 01_baseline_logreg_lgbm
+model_name: baseline_logreg
+model_type: logreg
+
+features:
+  target: win
+  mode: auto                 # all non-leaky numeric/bool + declared categorical features
+  include: null              # optional explicit list; must not contain leaky columns
+  categorical:
+    - position
+    - champion
+  extra_exclude: []
+  scale_numeric: true        # median impute + StandardScaler (important for LogReg)
+  one_hot_min_frequency: 30  # rare champion/position dummies -> infrequent_category
+
+model:
+  C: 0.5
+  class_weight: balanced
+  max_iter: 2000
+  solver: lbfgs
+  random_state: 42
+
+split:
+  group_col: match_id
+  target_col: win
+  test_size: 0.20
+  val_size: 0.25
+  seed: 42
+  stratify: true
+  rank_col: player_rank
+
+stability:
+  min_matches: 25
+  cohort_col: cohort
+  cohort_value: stability
+  time_col: game_start_timestamp
+  player_col: player_id
+  match_col: match_id
+  oof_n_splits: 5          # strict match-grouped out-of-fold CV for stability scores
+
+teammate:
+  n_teammates: 4
+  seed: 42
+
+note: "Stage 1 baseline: LogisticRegression (C=0.5, class_weight=balanced), auto features minus leaky"
