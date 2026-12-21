@@ -1,4 +1,4 @@
-"""Pytest configuration: make ``ml_lab`` importable and share small fixtures."""
+"""Pytest configuration: make the repository root importable and share small fixtures."""
 
 from __future__ import annotations
 

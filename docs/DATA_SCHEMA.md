@@ -8,11 +8,18 @@
 `src/data.py` ищет датасет в порядке:
 
 1. `--data path/to/player_match.parquet` или переменная окружения `LOL_PLAYER_MATCH_PARQUET`
-2. `Datataker_dashboard/ml_lab/data/player_match.parquet`
-3. `Datataker_dashboard/data/player_match.parquet`, `data/player_match.parquet` рядом с воркспейсом
-4. Colab: `/content/drive/MyDrive/Datataker_dashboard/ml_lab/data/player_match.parquet` и соседние пути
+2. `data/player_match.parquet` в корне репозитория `lol-ml-cpi-analyzer`
+3. `../data/player_match.parquet`, `../../data/player_match.parquet` (локальная раскладка рядом с воркспейсом)
+4. Colab: `/content/drive/MyDrive/lol-ml-cpi-analyzer/data/player_match.parquet` и соседние пути
 5. Если реального файла нет — синтетический `data/demo_player_match.parquet`
    (генерируется автоматически, в логах и отчётах помечается `SYNTHETIC DEMO`)
+
+Реальные данные производит приватная data factory `lol-datataker` (4 Parquet-файла:
+`player_match`, `match_10p`, `timeline_frames`, `timeline_events`); в публичный
+репозиторий они не коммитятся. Эвристика CPI живёт в отдельном публичном
+репозитории [`lol-match-analytics`](https://github.com/Clepfeed/lol-match-analytics)
+(`dashboard/cpi.py`), а в этом репозитории лежит её воспроизводимая копия
+`src/cpi_heuristic.py` для Benchmark #0.
 
 > **Важно:** `demo_player_match.parquet` — только запуск «из коробки» и проверка
 > инфраструктуры. Его метрики ничего не говорят о реальных игроках. Положите

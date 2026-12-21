@@ -22,7 +22,7 @@
 
 ## Stage 0. Инфраструктура ML-воркспейса (фундамент)
 
-- [x] Структура `ml_lab/`: `configs/`, `src/`, `data/`, `reports/figures/`, `experiments/`, `docs/`, `notebooks/`, `tests/`
+- [x] Структура репозитория `lol-ml-cpi-analyzer`: `configs/`, `src/`, `data/`, `reports/figures/`, `experiments/`, `docs/`, `notebooks/`, `tests/`
 - [x] YAML-конфиги экспериментов: признаки, сплиты, гиперпараметры (`configs/*.yaml`)
 - [x] `src/splits.py`: строгий `GroupShuffleSplit` (test) + `StratifiedGroupKFold` (train/val) по `match_id`, `make_group_kfold`, `assert_group_disjoint`, `make_stability_eval` (чётные/нечётные игры, `>=25` матчей, когорта `stability`)
 - [x] `src/features.py`: анти-лизинговый список колонок, авто-выбор признаков, `ColumnTransformer` (median impute, scaling, OneHot), извлечение важности признаков
@@ -30,7 +30,7 @@
 - [x] `src/stability.py`: строгие match-grouped out-of-fold предсказания для честной Split-Half Stability (`compute_oof_predictions`)
 - [x] `src/plotting.py`: распределение по рангам, reliability diagram, Split-Half scatter, бар-чарт лидерборда, топ-20 признаков, шаблон Eval Bar таймлайна
 - [x] `src/tracker.py`: локальный/Colab-трекер `experiments/{run_id}_{model}/` + авто-лог `docs/EXPERIMENTS_LOG.md`
-- [x] Benchmark #0: скопированный эвристический CPI v2.0 (`src/cpi_heuristic.py`, parity-тест с `dashboard/app.py`)
+- [x] Benchmark #0: скопированный эвристический CPI v2.0 (`src/cpi_heuristic.py`, parity-тест с `lol-match-analytics/dashboard/cpi.py`)
 - [x] `run_baseline.py` и `01_baseline_logreg_lgbm.py` (LogisticRegression + LightGBM), проверены «из коробки»
 - [x] Unit-тесты (`pytest`): splits, evaluator, features, tracker, plots, CPI parity
 - [x] Colab-совместимость: `notebooks/00_colab_setup_and_eda.ipynb` + инструкция
@@ -124,7 +124,7 @@ Student-модель с `teacher_fidelity_*` в лидерборде.
 - [ ] Repeated seeds / bootstrap CI для ключевых метрик; проверка устойчивости ранжирования моделей
 - [ ] Model card: назначение, признаки, ограничения, метрики честности, запрещённые сценарии использования
 - [ ] Экспорт финальной модели/пайплайна (`model.joblib`, версия фич, config) и smoke-тест инференса
-- [ ] Интеграция скора в `dashboard/app.py` (или API) с сохранением CPI как Benchmark #0
+- [ ] Интеграция скора в `lol-match-analytics/dashboard/app.py` (или API) с сохранением CPI как Benchmark #0
 - [ ] Мониторинг дрейфа данных и деградации метрик (калибровка, распределение рангов)
 - [ ] Финальная запись в `docs/EXPERIMENTS_LOG.md` со ссылкой на отчёт и воспроизводимым run_id
 

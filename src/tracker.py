@@ -82,7 +82,7 @@ DEFAULT_LOG_TEMPLATE = f"""# Experiments Log
 > маркерами — запускайте эксперимент, и строка появится сама.
 >
 > Запуск базового пайплайна: `python run_baseline.py`
-> (локально или в Colab из `Datataker_dashboard/ml_lab/`).
+> (локально или в Colab из репозитория `lol-ml-cpi-analyzer`).
 
 {TABLE_START}
 {LOG_HEADER_LINE}

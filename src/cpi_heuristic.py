@@ -1,10 +1,11 @@
 """CPI v2.0 heuristic (Benchmark #0) for the ML lab.
 
 This module is a self-contained copy of calculate_match_cpi and its
-supporting constants/helpers from dashboard/app.py (the current heuristic
-CPI). It is kept verbatim so the benchmark stays reproducible on Colab where
-the dashboard package is not available. tests/test_cpi_heuristic.py checks
-parity with dashboard.app.calculate_match_cpi.
+supporting constants/helpers from dashboard/cpi.py in the dashboard repository
+`lol-match-analytics` (the current heuristic CPI). It is kept verbatim so the
+benchmark stays reproducible on Colab where the dashboard package is not
+available. tests/test_cpi_heuristic.py checks parity with that module when it
+is present locally and skips cleanly in a standalone clone.
 
 Public API
 ----------

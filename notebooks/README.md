@@ -5,9 +5,9 @@
 Единый шаблон для Google Colab и локального Jupyter:
 
 1. **Подключение воркспейса.** В Colab монтирует Google Drive и ищет
-   `MyDrive/Datataker_dashboard/ml_lab`; локально ищет `Datataker_dashboard/ml_lab` или
-   `ml_lab` рядом с текущей папкой. Устанавливает `ML_LAB_ROOT`, `sys.path` и
-   делает `chdir` в `ml_lab`.
+   `MyDrive/lol-ml-cpi-analyzer`; локально ищет `lol-ml-cpi-analyzer` или
+   корень репозитория рядом с текущей папкой. Устанавливает `ML_LAB_ROOT`, `sys.path` и
+   делает `chdir` в корень репозитория.
 2. **Загрузка parquet.** `src.data.resolve_data_path()` находит реальный
    `player_match.parquet` (или синтетический demo). Чтение идёт через `polars`
    (`pl.read_parquet`), при его отсутствии — через `duckdb`
@@ -25,7 +25,7 @@
 ### Локальный запуск
 
 ```bash
-cd Datataker_dashboard/ml_lab
+cd lol-ml-cpi-analyzer
 pip install -r requirements.txt
 # опционально: pip install jupyter
 jupyter notebook notebooks/00_colab_setup_and_eda.ipynb
@@ -40,8 +40,8 @@ jupyter nbconvert --to notebook --execute notebooks/00_colab_setup_and_eda.ipynb
 
 ### Google Colab
 
-1. Загрузите папку `Datataker_dashboard/ml_lab` в свой Google Drive:
-   `MyDrive/Datataker_dashboard/ml_lab` (вместе с `data/player_match.parquet`, если он есть).
+1. Загрузите папку `lol-ml-cpi-analyzer` в свой Google Drive:
+   `MyDrive/lol-ml-cpi-analyzer` (вместе с `data/player_match.parquet`, если он есть).
 2. Откройте `00_colab_setup_and_eda.ipynb` в Colab (File → Open notebook → Google Drive).
 3. Выполните первую ячейку — Drive смонтируется, `ML_LAB` найдётся автоматически.
 4. Если пакетов не хватает, раскомментируйте `%pip install -q ...` в ячейке установки.

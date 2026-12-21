@@ -6,8 +6,8 @@
 2. Builds the strict match-level train / val / test split (GroupShuffleSplit by
    ``match_id`` + StratifiedGroupKFold) and verifies group disjointness.
 3. Evaluates Benchmark #0 — the current heuristic CPI v2.0 copied from
-   ``dashboard/app.py`` (Platt calibration fitted on train only) — through the
-   unified Validation Harness.
+   ``lol-match-analytics/dashboard/cpi.py`` (Platt calibration fitted on train
+   only) — through the unified Validation Harness.
 4. Runs experiment ``01_baseline_logreg_lgbm.py`` (LogisticRegression +
    LightGBM) on the same split and features.
 5. Writes ``reports/leaderboard.csv``, ``reports/figures/{experiment}/…``,
@@ -367,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     if df.attrs.get("is_demo"):
         print(
             "WARNING: using SYNTHETIC DEMO data. Put the real player_match.parquet "
-            "into ml_lab/data/ (or pass --data) for real metrics."
+            "into data/ (or pass --data) for real metrics."
         )
 
     pinned_path = Path(args.pinned_path)

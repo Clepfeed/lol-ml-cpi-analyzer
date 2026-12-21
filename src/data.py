@@ -4,8 +4,9 @@ Real data is expected as ``player_match.parquet`` (canonical schema documented
 in ``docs/DATA_SCHEMA.md``).  Resolution order:
 
 1. explicit path / ``LOL_PLAYER_MATCH_PARQUET`` env variable
-2. ``ml_lab/data/player_match.parquet`` (and common Colab Drive paths)
-3. synthetic demo ``ml_lab/data/demo_player_match.parquet`` (auto-generated)
+2. ``data/player_match.parquet`` in this repository (and common Colab Drive paths)
+3. ``../data/player_match.parquet`` / ``../../data/player_match.parquet``
+4. synthetic demo ``data/demo_player_match.parquet`` (auto-generated)
 
 The demo file exists only so the whole pipeline can be verified out of the
 box; it is clearly reported as SYNTHETIC in logs/reports.
@@ -31,11 +32,10 @@ _REAL_CANDIDATES: tuple[Path, ...] = (
     DATA_DIR / "player_match.parquet",
     ML_LAB_ROOT.parent / "data" / "player_match.parquet",
     ML_LAB_ROOT.parent.parent / "data" / "player_match.parquet",
-    Path("/content/drive/MyDrive/Datataker_dashboard/ml_lab/data/player_match.parquet"),
-    Path("/content/drive/MyDrive/Datataker_dashboard/data/player_match.parquet"),
-    Path("/content/drive/MyDrive/Datataker_dashboard/player_match.parquet"),
-    Path("/content/Datataker_dashboard/ml_lab/data/player_match.parquet"),
-    Path("/content/drive/MyDrive/lol_datataker/ml_lab/data/player_match.parquet"),
+    Path("/content/drive/MyDrive/lol-ml-cpi-analyzer/data/player_match.parquet"),
+    Path("/content/drive/MyDrive/lol-ml-cpi-analyzer/data/processed/player_match.parquet"),
+    Path("/content/lol-ml-cpi-analyzer/data/player_match.parquet"),
+    Path("/content/drive/MyDrive/lol_datataker/data/processed/euw1/player_match.parquet"),
 )
 
 POSITIONS: tuple[str, ...] = ("TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT")
@@ -601,7 +601,7 @@ def resolve_data_path(
     if explicit is not None:
         path = Path(explicit).expanduser()
         if not path.is_absolute():
-            # try cwd first, then ml_lab root
+            # try cwd first, then repository root
             candidate = Path.cwd() / path
             if candidate.exists():
                 path = candidate
@@ -620,7 +620,7 @@ def resolve_data_path(
             return candidate.resolve(), False
     if not allow_demo:
         raise FileNotFoundError(
-            "player_match.parquet not found. Put it in ml_lab/data/ or pass --data."
+            "player_match.parquet not found. Put it in data/ or pass --data."
         )
     path = ensure_demo_dataset(regenerate=regenerate_demo)
     return path.resolve(), True

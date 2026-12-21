@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 from pathlib import Path
 
@@ -19,7 +20,52 @@ from src.cpi_heuristic import (
 from src.data import adapt_schema
 
 ML_LAB_ROOT = Path(__file__).resolve().parents[1]
-WORKSPACE_ROOT = ML_LAB_ROOT.parents[1]
+DASHBOARD_REPO = ML_LAB_ROOT.parent / "lol-match-analytics"
+
+
+def _load_dashboard_reference():
+    """Load the sibling dashboard CPI module without importing Flask or app secrets.
+
+    Order of preference:
+    1. ``lol-match-analytics/dashboard/cpi.py`` — pure calculation module
+       (math + pandas only), loaded directly from its file with importlib so
+       ``dashboard.app`` (Flask, requests, params/API keys) is never imported.
+    2. ``lol-match-analytics/dashboard/app.py`` — legacy fallback for older
+       checkouts; may require Flask and is skipped when not importable.
+
+    In a standalone clone without the sibling repository the test skips.
+    """
+    cpi_path = DASHBOARD_REPO / "dashboard" / "cpi.py"
+    if cpi_path.exists():
+        spec = importlib.util.spec_from_file_location(
+            "_lol_match_analytics_dashboard_cpi", cpi_path
+        )
+        if spec is None or spec.loader is None:
+            pytest.skip(f"cannot create import spec for {cpi_path}")
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except Exception as exc:  # missing pandas etc.
+            pytest.skip(f"dashboard/cpi.py not importable: {exc}")
+        if hasattr(module, "calculate_match_cpi"):
+            return module
+
+    app_path = DASHBOARD_REPO / "dashboard" / "app.py"
+    if app_path.exists():
+        dashboard_root = str(app_path.parents[1])
+        if dashboard_root not in sys.path:
+            sys.path.insert(0, dashboard_root)
+        try:
+            from dashboard.app import calculate_match_cpi as original_cpi
+        except Exception as exc:  # missing Flask/requests or other app deps.
+            pytest.skip(f"dashboard/app.py not importable: {exc}")
+
+        class _AppReference:
+            calculate_match_cpi = staticmethod(original_cpi)
+
+        return _AppReference
+
+    pytest.skip(f"lol-match-analytics dashboard/cpi.py not present at {DASHBOARD_REPO}")
 
 
 def _base_row(**overrides):
@@ -157,23 +203,15 @@ def test_cpi_on_adapted_lol_datataker_schema_has_valid_scores(demo_df):
     )
 
 
-def test_copied_cpi_matches_dashboard_app_heuristic():
-    """Parity check against dashboard/app.py::calculate_match_cpi (if importable)."""
-    app_candidates = [
-        ML_LAB_ROOT.parents[1] / "dashboard" / "app.py",
-        ML_LAB_ROOT.parents[1] / "Match_downloader" / "dashboard" / "app.py",
-        ML_LAB_ROOT.parent / "dashboard" / "app.py",
-    ]
-    app_path = next((p for p in app_candidates if p.exists()), None)
-    if app_path is None:
-        pytest.skip("dashboard/app.py not present")
-    dashboard_root = str(app_path.parents[1])
-    if dashboard_root not in sys.path:
-        sys.path.insert(0, dashboard_root)
-    try:
-        from dashboard.app import calculate_match_cpi as original_cpi
-    except Exception as exc:  # missing Flask/requests etc.
-        pytest.skip(f"dashboard.app not importable: {exc}")
+def test_copied_cpi_matches_dashboard_reference():
+    """Parity check against lol-match-analytics/dashboard/cpi.py (or app.py)."""
+    reference = _load_dashboard_reference()
+    original_cpi = reference.calculate_match_cpi
+
+    if hasattr(reference, "ROLE_CONFIG"):
+        assert ROLE_CONFIG == reference.ROLE_CONFIG
+    if hasattr(reference, "SR_QUEUES"):
+        assert SR_QUEUES == reference.SR_QUEUES
 
     rows = [
         _base_row(),
