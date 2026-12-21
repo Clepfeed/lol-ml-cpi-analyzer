@@ -1,0 +1,6 @@
+{
+  "benchmark_0_cpi_heuristic_score_distribution": "../../reports/figures/00_cpi_benchmark/benchmark_0_cpi_heuristic_score_distribution.png",
+  "benchmark_0_cpi_heuristic_calibration": "../../reports/figures/00_cpi_benchmark/benchmark_0_cpi_heuristic_calibration.png",
+  "benchmark_0_cpi_heuristic_split_half": "../../reports/figures/00_cpi_benchmark/benchmark_0_cpi_heuristic_split_half.png",
+  "timeline_template": "../../reports/figures/00_cpi_benchmark/timeline_template.png"
+}

@@ -1,0 +1,47 @@
+{
+  "timestamp": "2026-12-21T13:20:24Z",
+  "snapshot_timestamp": "2026-12-21T13:20:24Z",
+  "source_db": "E:\\Code\\Python\\LoL\\lol_datataker\\data\\raw\\euw1\\raw_cache.sqlite",
+  "output_dir": "E:\\Code\\Python\\LoL\\lol_datataker\\data\\processed\\euw1",
+  "total_matches": 5530,
+  "by_cohort": {
+    "stratified": 4424,
+    "stability": 1106
+  },
+  "by_tier_label": {
+    "IRON": 562,
+    "BRONZE": 497,
+    "SILVER": 551,
+    "GOLD": 552,
+    "PLATINUM": 575,
+    "EMERALD": 560,
+    "DIAMOND": 549,
+    "MASTER": 565,
+    "GRANDMASTER": 552,
+    "CHALLENGER": 567
+  },
+  "by_role": {
+    "TOP": 11060,
+    "JUNGLE": 11060,
+    "MID": 11058,
+    "BOTTOM": 11059,
+    "SUPPORT": 11060,
+    "UNKNOWN": 3
+  },
+  "by_patch": {
+    "16.24": 3961,
+    "16.23": 1569
+  },
+  "row_counts": {
+    "player_match": 55300,
+    "match_10p": 5530,
+    "timeline_frames": 1659730,
+    "timeline_events": 688300
+  },
+  "files": {
+    "player_match": "player_match.parquet",
+    "match_10p": "match_10p.parquet",
+    "timeline_frames": "timeline_frames.parquet",
+    "timeline_events": "timeline_events.parquet"
+  }
+}

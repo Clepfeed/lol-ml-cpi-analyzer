@@ -1,0 +1,109 @@
+{
+  "experiment_name": "scaling_snap_4_2k",
+  "model_name": "lightgbm_snap_4_2k_n1000",
+  "model_type": "lightgbm",
+  "features": {
+    "target": "win",
+    "mode": "auto",
+    "include": null,
+    "categorical": [
+      "position",
+      "champion"
+    ],
+    "extra_exclude": [],
+    "scale_numeric": false,
+    "one_hot_min_frequency": 30
+  },
+  "model": {
+    "n_estimators": 600,
+    "learning_rate": 0.03,
+    "num_leaves": 31,
+    "max_depth": -1,
+    "min_child_samples": 40,
+    "subsample": 0.8,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.8,
+    "reg_alpha": 0.1,
+    "reg_lambda": 1.0,
+    "n_jobs": -1,
+    "random_state": 42,
+    "verbose": -1
+  },
+  "split": {
+    "group_col": "match_id",
+    "target_col": "win",
+    "test_size": 0.2,
+    "val_size": 0.25,
+    "seed": 42,
+    "stratify": true,
+    "rank_col": "player_rank",
+    "summary": {
+      "method": "pinned_eval_set",
+      "seed": 42,
+      "group_col": "match_id",
+      "pinned_path": "E:\\Code\\Portfolio\\lol-ml-cpi-analyzer\\configs\\pinned_eval_ids.json",
+      "stratified_matches": 4424,
+      "stability_ready": true,
+      "stability_players_available": 34,
+      "pinned_created": false,
+      "pinned_updated": false,
+      "stability_filled_now": false,
+      "n_train_matches": 1000,
+      "n_val_matches": 500,
+      "n_test_matches": 1000,
+      "n_stability_matches": 848,
+      "n_stability_players": 34,
+      "n_train_rows": 10000,
+      "n_val_rows": 5000,
+      "n_test_rows": 10000,
+      "n_stability_rows": 8480,
+      "tier_col": "tier_label",
+      "targets": {
+        "test_matches": 1000,
+        "val_matches": 500,
+        "min_train_matches": 300
+      },
+      "n_train_available_matches": 3182,
+      "max_train_matches": 1000,
+      "n_train_requested_matches": 1000,
+      "n_train_selected_matches": 1000,
+      "train_subsample_applied": true,
+      "train_subsample_skipped": false,
+      "train_subsample_reason": null,
+      "n_train": 10000,
+      "n_val": 5000,
+      "n_test": 10000,
+      "n_stability": 8480
+    }
+  },
+  "stability": {
+    "min_matches": 25,
+    "cohort_col": "cohort",
+    "cohort_value": "stability",
+    "time_col": "game_start_timestamp",
+    "player_col": "player_id",
+    "match_col": "match_id",
+    "oof_n_splits": 5,
+    "prediction_source": "out_of_sample_pinned_stability",
+    "pinned_matches": 848
+  },
+  "teammate": {
+    "n_teammates": 4,
+    "seed": 42
+  },
+  "note": "Stage 1 baseline: LightGBM (600 trees, lr=0.03, num_leaves=31), auto features minus leaky",
+  "dataset_tag": "snap_4_2k",
+  "data": {
+    "source": "player_match.parquet",
+    "path": "E:\\Code\\Portfolio\\lol-ml-cpi-analyzer\\data\\player_match.parquet",
+    "rows": 55300,
+    "matches": 5530
+  },
+  "scaling": {
+    "dataset_tag": "snap_4_2k",
+    "n_train_matches": 1000,
+    "max_train_matches": 1000,
+    "train_subsample_applied": true,
+    "n_features": 84
+  }
+}

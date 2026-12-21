@@ -948,7 +948,32 @@ def update_leaderboard(
     if not existing.empty:
         filtered = existing
         if replace_by_model:
-            filtered = filtered[filtered["model_name"].astype(str) != model_name]
+            replace_mask = filtered["model_name"].astype(str) == model_name
+            # A model_name is unique per experiment (e.g. the CPI benchmark is
+            # logged both as 00_cpi_benchmark and as a scaling-study reference);
+            # only upsert rows of the same experiment.
+            if "experiment_name" in filtered.columns and "experiment_name" in new_row.columns:
+                replace_mask &= filtered["experiment_name"].fillna("").astype(str) == str(
+                    new_row["experiment_name"].iloc[0] or ""
+                )
+            # Real-data runs share model_name with the synthetic demo rows
+            # (e.g. baseline_logreg).  Never overwrite SYNTHETIC DEMO rows with
+            # a real-data run: only rows from the same kind of source (demo vs
+            # real) are upserted.
+            if "data_source" in filtered.columns and "data_source" in new_row.columns:
+                existing_source = filtered["data_source"].fillna("").astype(str)
+                new_source = str(new_row["data_source"].iloc[0] or "")
+                existing_demo = existing_source.str.contains(
+                    "SYNTHETIC DEMO", case=False, regex=False
+                )
+                new_demo = "SYNTHETIC DEMO" in new_source.upper()
+                if new_demo:
+                    replace_mask &= existing_demo & existing_source.str.strip().eq(
+                        new_source.strip()
+                    )
+                else:
+                    replace_mask &= ~existing_demo
+            filtered = filtered[~replace_mask]
         frames.append(filtered)
     frames.append(new_row)
     combined = pd.concat(frames, ignore_index=True)

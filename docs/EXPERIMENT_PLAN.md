@@ -8,10 +8,13 @@
 > `reports/figures/{experiment}/…` + `experiments/{run_id}_{model}/…` +
 > `docs/EXPERIMENTS_LOG.md`.
 >
-> **Текущий статус:** инфраструктура и baseline-пайплайн готовы и проверены на
-> синтетическом demo (`data/demo_player_match.parquet`). Перед реальными
-> выводами положите настоящий `data/player_match.parquet` и перезапустите
-> `python run_baseline.py`.
+> **Текущий статус:** Stage 1 выполнен на первом реальном снапшоте (5 530 матчей,
+> `data/player_match.parquet`, 21.12.2026): CPI / LogReg / LightGBM прогнаны на
+> замороженном Pinned Eval Set (`configs/pinned_eval_ids.json`), scaling study —
+> шаги 500/1000/3182. Итоги и Sanity Check (флаг утечки финальных статов,
+> `win_roc_auc` ML ≈ 0.985, `teammate_corr` ≈ 0.96–0.97) —
+> в `docs/STAGE1_REAL_BASELINE_REPORT.md`. Синтетический demo
+> (`data/demo_player_match.parquet`) остаётся отдельно как smoke-датасет.
 
 Легенда: `[x]` — готово, `[ ]` — запланировано / ждёт реальных данных.
 
@@ -50,15 +53,15 @@
 - [x] Графики baseline: распределение скоров, калибровка, Split-Half, топ-20 признаков, шаблон таймлайна, лидерборд
 - [x] Трекер: конфиг, `metrics.json`, `model.joblib`, предсказания, `feature_importance.csv`, `report.md`, лог экспериментов
 - [x] Тесты на отсутствие пересечения `match_id` между train/val/test, отсутствие `tier`/`tier_numeric` в признаках, корректный `teammate_corr` (без самого игрока) и out-of-sample stability
-- [ ] Положить реальный `player_match.parquet` в `ml_lab/data/` и перезапустить `python run_baseline.py`
-- [ ] Зафиксировать реальные baseline-числа CPI / LogReg / LightGBM в `EXPERIMENTS_LOG.md` (заметка + дата + источник данных)
-- [ ] Проверить, что `win_roc_auc` baseline-моделей не хуже CPI, а `teammate_corr` интерпретирован осознанно
-- [ ] Зафиксировать версию/хеш датасета и коммит кода для воспроизводимости
+- [x] Положить реальный `player_match.parquet` в `data/` и перезапустить `python run_baseline.py` (снапшот 5 530 матчей от 21.12.2026, запуск на Pinned Eval Set)
+- [x] Зафиксировать реальные baseline-числа CPI / LogReg / LightGBM в `EXPERIMENTS_LOG.md` (заметка + дата + источник данных; см. также `docs/STAGE1_REAL_BASELINE_REPORT.md`)
+- [x] Проверить, что `win_roc_auc` baseline-моделей не хуже CPI, а `teammate_corr` интерпретирован осознанно (AUC ML выше, но это красный флаг утечки финальных статов; `teammate_corr` ML 0.96–0.97 — хвалит за тиммейтов; CPI 0.365)
+- [x] Зафиксировать версию/хеш датасета и коммит кода для воспроизводимости (SHA-256 и базовый коммит `d86087c` — в `docs/STAGE1_REAL_BASELINE_REPORT.md`)
 
 **Критерии выхода из Stage 1:**
-- [ ] На реальных данных заполнены все 5 групп метрик для Benchmark #0 и хотя бы одной ML-модели
-- [ ] `pytest` зелёный, `assert_group_disjoint` проходит
-- [ ] Ни один признак в `resolved_columns` не входит в `LEAKY_COLUMNS`
+- [x] На реальных данных заполнены все 5 групп метрик для Benchmark #0 и хотя бы одной ML-модели (teacher_fidelity пусто — норма для не-Student; split_half предварительный: 34 игрока / 848 матчей)
+- [x] `pytest` зелёный, `assert_group_disjoint` / `assert_pinned_disjoint` проходит
+- [x] Ни один признак в `resolved_columns` не входит в `LEAKY_COLUMNS` (формально; семантическая утечка финальных статов вне списка `LEAKY_COLUMNS` зафиксирована как задача Stage 2)
 
 ---
 

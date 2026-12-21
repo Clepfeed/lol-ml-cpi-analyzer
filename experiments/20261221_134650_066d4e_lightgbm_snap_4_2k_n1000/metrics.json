@@ -1,0 +1,120 @@
+{
+  "run_id": "20261221_134650_066d4e",
+  "model_name": "lightgbm_snap_4_2k_n1000",
+  "model_type": "lightgbm",
+  "experiment_name": "scaling_snap_4_2k",
+  "timestamp": "2026-12-21T13:46:50Z",
+  "data_source": "player_match.parquet",
+  "dataset_tag": "snap_4_2k",
+  "n_train_matches": 1000,
+  "n_train_rows": 10000,
+  "n_val_matches": 500,
+  "n_test_matches": 1000,
+  "n_stability_players": 34,
+  "note": "Scaling study (1000 train matches) | dataset_tag=snap_4_2k",
+  "metrics": {
+    "win_roc_auc": 0.9789345999999999,
+    "win_logloss": 0.19162416620075254,
+    "win_brier": 0.059575786306312786,
+    "rank_spearman": 0.03780445348755818,
+    "adjacent_tier_auc": 0.5044561111111111,
+    "split_half_r": 0.000823835083700028,
+    "split_half_spearman": 0.00106951871657754,
+    "teammate_corr": 0.9623026080987042,
+    "teacher_fidelity_r2": null,
+    "teacher_fidelity_spearman": null
+  },
+  "details": {
+    "n_eval": 10000,
+    "eval_seed": 42,
+    "win_reason": null,
+    "rank": {
+      "rank_level": "player_role",
+      "n_rank_rows": 10000,
+      "n_rank_players": 8084,
+      "adjacent_tier_pairs": {
+        "1v2": 0.506305,
+        "2v3": 0.5006099999999999,
+        "3v4": 0.50891,
+        "4v5": 0.4988849999999999,
+        "5v6": 0.511585,
+        "6v7": 0.5080500000000001,
+        "7v8": 0.5057349999999999,
+        "8v9": 0.496425,
+        "9v10": 0.5035999999999999
+      },
+      "tier_counts": {
+        "Iron": 1000,
+        "Bronze": 1000,
+        "Silver": 1000,
+        "Gold": 1000,
+        "Platinum": 1000,
+        "Emerald": 1000,
+        "Diamond": 1000,
+        "Master": 1000,
+        "Grandmaster": 1000,
+        "Challenger": 1000
+      },
+      "role_stratified": true,
+      "roles_used": [
+        "BOTTOM",
+        "JUNGLE",
+        "MID",
+        "SUPPORT",
+        "TOP"
+      ],
+      "rank_spearman_by_role": {
+        "TOP": 0.05231823470432798,
+        "JUNGLE": 0.04347288276276728,
+        "MID": 0.029830177340282888,
+        "BOTTOM": 0.009699949386923548,
+        "SUPPORT": 0.05370102324348922
+      }
+    },
+    "stability_out_of_sample_check": {
+      "checked": true,
+      "n_train_match_ids": 1000,
+      "n_stability_match_ids": 848,
+      "n_overlap": 0,
+      "ok": true
+    },
+    "n_stability_players": 34,
+    "stability": {
+      "n_players": 34,
+      "n_rows": 956,
+      "n_rows_expected": 956,
+      "n_rows_missing_index": 0,
+      "score_coverage": 1.0
+    },
+    "stability_summary": {
+      "n_players": 34,
+      "n_rows": 956,
+      "n_even": 484,
+      "n_odd": 472,
+      "min_matches": 20,
+      "min_games_per_player": 20,
+      "max_games_per_player": 32
+    },
+    "stability_reason": null,
+    "teammate": {
+      "n_pairs": 10000,
+      "n_teammates": 4
+    },
+    "fidelity_reason": "no_teacher_scores",
+    "model_family": "lightgbm",
+    "dataset_tag": "snap_4_2k",
+    "n_train_matches": 1000,
+    "n_train_rows": 10000,
+    "n_val_matches": 500,
+    "n_test_matches": 1000,
+    "n_features": 84,
+    "step_label": "1000 train matches"
+  },
+  "config_path": "config.json",
+  "model_path": "model.joblib",
+  "figures": {},
+  "artifacts": {
+    "predictions_test.parquet": "artifacts/predictions_test.parquet",
+    "split_summary.json": "artifacts/split_summary.json"
+  }
+}

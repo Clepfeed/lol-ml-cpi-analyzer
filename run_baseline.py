@@ -49,10 +49,20 @@ from src.evaluator import (
 )
 from src.plotting import plot_leaderboard_comparison, plot_timeline_template
 from src.splits import (
+    DEFAULT_MIN_TRAIN_MATCHES,
+    DEFAULT_PINNED_EVAL_PATH,
+    DEFAULT_STABILITY_MIN_MATCHES,
+    DEFAULT_STABILITY_MIN_PLAYERS,
+    DEFAULT_TEST_MATCHES,
+    DEFAULT_VAL_MATCHES,
     GroupSplit,
     MissingCohortError,
+    PinnedSplit,
     assert_group_disjoint,
+    assert_pinned_disjoint,
     make_group_splits,
+    make_pinned_splits,
+    make_pinned_stability_eval,
     make_stability_eval,
 )
 from src.tracker import ExperimentTracker
@@ -72,7 +82,7 @@ def _note_with_data(note: str, df: pd.DataFrame) -> str:
 
 def run_cpi_benchmark(
     df: pd.DataFrame,
-    split: GroupSplit,
+    split: GroupSplit | PinnedSplit,
     cfg: dict[str, Any],
     *,
     seed: int,
@@ -152,16 +162,40 @@ def run_cpi_benchmark(
     test_pred["win_prob"] = win_prob_all[test_idx]
 
     # --- stability cohort (deterministic heuristic -> evaluate on full data)
+    # On the frozen Pinned Eval Set only the pinned stability matches are used
+    # (strictly isolated from train/val/test); on the legacy group split the
+    # full stability cohort is evaluated.
+    pinned_split = isinstance(split, PinnedSplit) or str(
+        (getattr(split, "meta", {}) or {}).get("method") or ""
+    ) == "pinned_eval_set"
+    stability_min_matches = int(stability_cfg.get("min_matches", 25))
     try:
-        stability_split = make_stability_eval(
-            df,
-            min_matches=int(stability_cfg.get("min_matches", 25)),
-            cohort_col=stability_cfg.get("cohort_col"),
-            cohort_value=stability_cfg.get("cohort_value", "stability"),
-            player_col=stability_cfg.get("player_col", "player_id"),
-            match_col=stability_cfg.get("match_col", "match_id"),
-            time_col=stability_cfg.get("time_col", "game_start_timestamp"),
-        )
+        if pinned_split:
+            stability_min_matches = int(
+                (split.meta.get("targets") or {}).get(
+                    "stability_min_matches", DEFAULT_STABILITY_MIN_MATCHES
+                )
+            )
+            stability_split = make_pinned_stability_eval(
+                df,
+                split,
+                min_matches=stability_min_matches,
+                cohort_col=stability_cfg.get("cohort_col"),
+                cohort_value=stability_cfg.get("cohort_value", "stability"),
+                player_col=stability_cfg.get("player_col", "player_id"),
+                match_col=stability_cfg.get("match_col", "match_id"),
+                time_col=stability_cfg.get("time_col", "game_start_timestamp"),
+            )
+        else:
+            stability_split = make_stability_eval(
+                df,
+                min_matches=stability_min_matches,
+                cohort_col=stability_cfg.get("cohort_col"),
+                cohort_value=stability_cfg.get("cohort_value", "stability"),
+                player_col=stability_cfg.get("player_col", "player_id"),
+                match_col=stability_cfg.get("match_col", "match_id"),
+                time_col=stability_cfg.get("time_col", "game_start_timestamp"),
+            )
     except (MissingCohortError, KeyError, ValueError) as exc:
         warnings.warn(f"Stability cohort unavailable for CPI: {exc}")
         stability_split = None
@@ -191,7 +225,11 @@ def run_cpi_benchmark(
     resolved_config["calibration"]["fitted"] = calib_details
     resolved_config["stability"] = {
         **stability_cfg,
+        "min_matches": stability_min_matches,
         "prediction_source": "deterministic_heuristic_full_cohort",
+        "pinned_matches": int(split.meta.get("n_stability_matches", 0))
+        if pinned_split
+        else None,
     }
 
     cpi_artifact = pd.DataFrame(
@@ -246,7 +284,10 @@ def run_cpi_benchmark(
         stability_split=stability_split,
         stability_df=df,
         stability_scores=cpi_scores,
-        stability_min_matches=int(stability_cfg.get("min_matches", 25)),
+        stability_min_matches=stability_min_matches,
+        train_match_ids=df.iloc[split.train_idx]["match_id"].astype(str).unique()
+        if pinned_split and "match_id" in df.columns
+        else None,
         cohort_col=stability_cfg.get("cohort_col"),
         cohort_value=stability_cfg.get("cohort_value", "stability"),
         stability_time_col=stability_cfg.get("time_col", "game_start_timestamp"),
@@ -295,6 +336,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--heuristic-only", action="store_true", help="Only Benchmark #0 (CPI)")
     parser.add_argument("--skip-lgbm", action="store_true", help="Skip LightGBM in experiment 01")
     parser.add_argument("--no-plots", action="store_true", help="Skip figure generation")
+    parser.add_argument(
+        "--split",
+        choices=["auto", "pinned", "group"],
+        default="auto",
+        help=(
+            "auto: use the frozen Pinned Eval Set when configs/pinned_eval_ids.json "
+            "exists, otherwise the legacy seed group split; pinned: require pinned "
+            "eval set; group: legacy make_group_splits"
+        ),
+    )
+    parser.add_argument(
+        "--pinned-path",
+        type=str,
+        default=str(DEFAULT_PINNED_EVAL_PATH),
+        help="Path to configs/pinned_eval_ids.json",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_config(CONFIG_PATH)
@@ -313,26 +370,58 @@ def main(argv: list[str] | None = None) -> int:
             "into ml_lab/data/ (or pass --data) for real metrics."
         )
 
-    split = make_group_splits(
-        df,
-        group_col=split_cfg.get("group_col", "match_id"),
-        target_col=split_cfg.get("target_col", "win"),
-        test_size=float(split_cfg.get("test_size", 0.2)),
-        val_size=float(split_cfg.get("val_size", 0.25)),
-        seed=seed,
-        stratify=bool(split_cfg.get("stratify", True)),
-        rank_col=split_cfg.get("rank_col"),
+    pinned_path = Path(args.pinned_path)
+    use_pinned = args.split == "pinned" or (
+        args.split == "auto" and pinned_path.exists()
     )
-    disjoint_info = assert_group_disjoint(
-        split, df, group_col=split_cfg.get("group_col", "match_id")
-    )
-    print(
-        "Split (strict match_id groups): "
-        f"train={split.meta['n_train_groups']}m/{len(split.train_idx)}r, "
-        f"val={split.meta['n_val_groups']}m/{len(split.val_idx)}r, "
-        f"test={split.meta['n_test_groups']}m/{len(split.test_idx)}r | "
-        f"overlap check: OK ({disjoint_info['n_test_groups']} test matches isolated)"
-    )
+    if use_pinned:
+        split = make_pinned_splits(
+            df,
+            pinned_path=pinned_path,
+            seed=seed,
+            test_matches=DEFAULT_TEST_MATCHES,
+            val_matches=DEFAULT_VAL_MATCHES,
+            min_train_matches=DEFAULT_MIN_TRAIN_MATCHES,
+            stability_min_matches=DEFAULT_STABILITY_MIN_MATCHES,
+            stability_min_players=DEFAULT_STABILITY_MIN_PLAYERS,
+            group_col=split_cfg.get("group_col", "match_id"),
+        )
+        disjoint_info = assert_pinned_disjoint(
+            split, df, group_col=split_cfg.get("group_col", "match_id")
+        )
+        print(
+            "Split (Pinned Eval Set, frozen "
+            f"{pinned_path.name}): "
+            f"train={split.meta['n_train_matches']}m/{len(split.train_idx)}r, "
+            f"val={split.meta['n_val_matches']}m/{len(split.val_idx)}r, "
+            f"test={split.meta['n_test_matches']}m/{len(split.test_idx)}r, "
+            f"stability={split.meta['n_stability_matches']}m/"
+            f"{len(split.stability_idx)}r "
+            f"(players={split.meta['n_stability_players']}) | "
+            f"overlap check: OK ({disjoint_info['n_test_groups']} test matches isolated, "
+            f"stability leaks={0 if split.meta.get('n_stability_matches', 0) else 'n/a'})"
+        )
+    else:
+        split = make_group_splits(
+            df,
+            group_col=split_cfg.get("group_col", "match_id"),
+            target_col=split_cfg.get("target_col", "win"),
+            test_size=float(split_cfg.get("test_size", 0.2)),
+            val_size=float(split_cfg.get("val_size", 0.25)),
+            seed=seed,
+            stratify=bool(split_cfg.get("stratify", True)),
+            rank_col=split_cfg.get("rank_col"),
+        )
+        disjoint_info = assert_group_disjoint(
+            split, df, group_col=split_cfg.get("group_col", "match_id")
+        )
+        print(
+            "Split (strict match_id groups): "
+            f"train={split.meta['n_train_groups']}m/{len(split.train_idx)}r, "
+            f"val={split.meta['n_val_groups']}m/{len(split.val_idx)}r, "
+            f"test={split.meta['n_test_groups']}m/{len(split.test_idx)}r | "
+            f"overlap check: OK ({disjoint_info['n_test_groups']} test matches isolated)"
+        )
 
     tracker = ExperimentTracker(workspace_root=ROOT)
     harness = ValidationHarness(

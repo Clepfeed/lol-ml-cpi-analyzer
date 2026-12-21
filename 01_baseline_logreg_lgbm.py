@@ -52,10 +52,14 @@ from src.features import (
 )
 from src.plotting import plot_leaderboard_comparison, plot_timeline_template
 from src.splits import (
+    DEFAULT_STABILITY_MIN_MATCHES,
     GroupSplit,
     MissingCohortError,
+    PinnedSplit,
     assert_group_disjoint,
+    assert_pinned_disjoint,
     make_group_splits,
+    make_pinned_stability_eval,
     make_stability_eval,
 )
 from src.stability import compute_oof_predictions, positive_class_proba
@@ -98,7 +102,7 @@ def _note_with_data(note: str, df: pd.DataFrame) -> str:
 def _run_single_model(
     *,
     df: pd.DataFrame,
-    split: GroupSplit,
+    split: GroupSplit | PinnedSplit,
     cfg: dict[str, Any],
     kind: str,
     seed: int,
@@ -324,7 +328,7 @@ def _run_single_model(
         artifacts["stability_oof_predictions.parquet"] = pd.DataFrame(artifact_cols)
 
     resolved_config["stability"] = {
-        **dict(cfg.get("stability") or {}),
+        **stability_cfg,
         "prediction_source": stability_source,
         "oof_n_splits": stability_oof_splits,
     }
@@ -344,6 +348,14 @@ def _run_single_model(
     else:
         # Do not silently fall back to partial/in-sample stability scores.
         stability_kwargs["stability_split"] = None
+    pinned_split = isinstance(split, PinnedSplit) or str(
+        (getattr(split, "meta", {}) or {}).get("method") or ""
+    ) == "pinned_eval_set"
+    if pinned_split and "match_id" in df.columns:
+        # Frozen exam: harness verifies that no stability match is in train.
+        stability_kwargs["train_match_ids"] = (
+            df.iloc[split.train_idx]["match_id"].astype(str).unique()
+        )
 
     run = harness.run(
         model_name=model_name,
@@ -398,7 +410,7 @@ def _run_single_model(
 def run_experiment(
     df: pd.DataFrame | None = None,
     *,
-    split: GroupSplit | None = None,
+    split: GroupSplit | PinnedSplit | None = None,
     seed: int | None = None,
     data_path: str | Path | None = None,
     regenerate_demo: bool = False,
@@ -433,9 +445,17 @@ def run_experiment(
             stratify=bool(split_cfg.get("stratify", True)),
             rank_col=split_cfg.get("rank_col"),
         )
-    assert_group_disjoint(
-        split, df, group_col=split_cfg.get("group_col", "match_id")
-    )
+    pinned_split = isinstance(split, PinnedSplit) or str(
+        (getattr(split, "meta", {}) or {}).get("method") or ""
+    ) == "pinned_eval_set"
+    if pinned_split:
+        assert_pinned_disjoint(
+            split, df, group_col=split_cfg.get("group_col", "match_id")
+        )
+    else:
+        assert_group_disjoint(
+            split, df, group_col=split_cfg.get("group_col", "match_id")
+        )
 
     if harness is None:
         workspace_root = ROOT
@@ -453,16 +473,36 @@ def run_experiment(
 
     stability_cfg = dict(logreg_cfg.get("stability") or {})
     teammate_cfg = dict(logreg_cfg.get("teammate") or {})
-    try:
-        stability_split = make_stability_eval(
-            df,
-            min_matches=int(stability_cfg.get("min_matches", 25)),
-            cohort_col=stability_cfg.get("cohort_col"),
-            cohort_value=stability_cfg.get("cohort_value", "stability"),
-            player_col=stability_cfg.get("player_col", "player_id"),
-            match_col=stability_cfg.get("match_col", "match_id"),
-            time_col=stability_cfg.get("time_col", "game_start_timestamp"),
+    stability_min_matches = int(stability_cfg.get("min_matches", 25))
+    if pinned_split:
+        stability_min_matches = int(
+            (split.meta.get("targets") or {}).get(
+                "stability_min_matches", DEFAULT_STABILITY_MIN_MATCHES
+            )
         )
+    stability_cfg["min_matches"] = stability_min_matches
+    try:
+        if pinned_split:
+            stability_split = make_pinned_stability_eval(
+                df,
+                split,
+                min_matches=stability_min_matches,
+                cohort_col=stability_cfg.get("cohort_col"),
+                cohort_value=stability_cfg.get("cohort_value", "stability"),
+                player_col=stability_cfg.get("player_col", "player_id"),
+                match_col=stability_cfg.get("match_col", "match_id"),
+                time_col=stability_cfg.get("time_col", "game_start_timestamp"),
+            )
+        else:
+            stability_split = make_stability_eval(
+                df,
+                min_matches=stability_min_matches,
+                cohort_col=stability_cfg.get("cohort_col"),
+                cohort_value=stability_cfg.get("cohort_value", "stability"),
+                player_col=stability_cfg.get("player_col", "player_id"),
+                match_col=stability_cfg.get("match_col", "match_id"),
+                time_col=stability_cfg.get("time_col", "game_start_timestamp"),
+            )
     except (MissingCohortError, KeyError, ValueError) as exc:
         warnings.warn(f"Stability cohort unavailable: {exc}")
         stability_split = None
