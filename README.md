@@ -1,5 +1,7 @@
 # LoL Player Rating ML Lab (`Datataker_dashboard/ml_lab`)
 
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
+
 Чистая, воспроизводимая среда для ML-экспериментов по оценке индивидуального
 мастерства игроков League of Legends **без Ground Truth**: единый сплит по
 матчам, анти-лизинговые признаки, Validation Harness на 5 групп метрик,
@@ -246,3 +248,17 @@ train/val/test, k-fold, stability_eval чётность/хронология/к�
 `test_features.py` (anti-leakage, препроцессинг, важность, тиры, adapt_schema),
 `test_tracker.py` (артефакты, отчёт, авто-лог), `test_plots.py` (все графики),
 `test_cpi_heuristic.py` (parity с `dashboard/app.py`).
+
+---
+
+## Лицензия и правовая информация
+
+Исходный код проекта распространяется под [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). Copyright (c) 2026 Alexey Shamyna.
+
+Код свободно доступен для тестирования, изучения, модификации и внесения PR при условии, что производные работы распространяются под той же лицензией и предоставляют полный соответствующий исходный код, в том числе при сетевом взаимодействии с пользователями (Раздел 13 AGPL-3.0).
+
+Коммерческое или закрытое использование вне условий AGPL-3.0 без отдельного разрешения автора запрещено.
+
+**Права Riot Games:** лицензия GNU AGPL-3.0 распространяется исключительно на собственный код проекта. Все игровые ассеты, названия, иконки, товарные знаки и данные League of Legends принадлежат Riot Games, Inc. и подчиняются политике Riot Games Legal Jibber Jabber и Riot Games API Terms. Любые производные работы с данными или ассетами Riot Games также обязаны соблюдать правила Riot Games.
+
+lol-ml-cpi-analyzer was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.
