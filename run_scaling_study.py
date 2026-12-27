@@ -38,6 +38,7 @@ from src.cpi_heuristic import score_cpi_dataframe
 from src.data import data_source_label, ensure_canonical, load_player_match
 from src.evaluator import ValidationHarness
 from src.features import (
+    add_clean_individual_features,
     build_preprocessor,
     prepare_feature_frame,
     select_feature_columns,
@@ -150,6 +151,235 @@ def _fit_and_predict(
         stability_scores.iloc[stability_idx] = stab_prob * 100.0
     stability_scores = stability_scores.astype(float)
     return pipe, test_pred, stability_scores, feature_cols
+
+
+def _stage25_model_params(kind: str) -> dict[str, Any]:
+    """Model hyperparameters matching the Stage 2.5 clean/early experiments."""
+    if kind == "logreg":
+        return {
+            "C": 0.5,
+            "class_weight": "balanced",
+            "max_iter": 2000,
+            "solver": "lbfgs",
+        }
+    return {
+        "n_estimators": 400,
+        "learning_rate": 0.04,
+        "num_leaves": 15,
+        "max_depth": -1,
+        "min_child_samples": 60,
+        "subsample": 0.8,
+        "subsample_freq": 1,
+        "colsample_bytree": 0.8,
+        "reg_alpha": 0.1,
+        "reg_lambda": 1.0,
+        "n_jobs": -1,
+        "verbose": -1,
+    }
+
+
+def _fit_and_predict_stage25(
+    *,
+    df: pd.DataFrame,
+    split: Any,
+    kind: str,
+    seed: int,
+) -> tuple[Pipeline, pd.DataFrame, pd.Series, list[str]]:
+    """Fit a Stage 2.5 early-clean baseline on the requested train subset."""
+    enriched = add_clean_individual_features(df)
+    target = "win"
+    if target not in enriched.columns:
+        raise ValueError("Target column 'win' not found in dataset")
+    y = pd.to_numeric(enriched[target], errors="coerce").astype(int)
+    declared_cats = ["position"]
+    feature_cols = select_feature_columns(
+        enriched,
+        feature_mode="clean_individual_early",
+        categorical_features=declared_cats,
+        target_col=target,
+    )
+    numeric_features, categorical_features = split_feature_types(
+        enriched, feature_cols, declared_cats
+    )
+    X = prepare_feature_frame(enriched, feature_cols, categorical_features)
+    preprocessor = build_preprocessor(
+        numeric_features,
+        categorical_features,
+        scale_numeric=kind == "logreg",
+        add_missing_indicator=True,
+        one_hot_min_frequency=30,
+    )
+    estimator = _make_estimator(kind, _stage25_model_params(kind), seed)
+    pipe = Pipeline([("preprocess", preprocessor), ("model", estimator)])
+    train_idx = np.asarray(split.train_idx, dtype=int)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        pipe.fit(X.iloc[train_idx], y.iloc[train_idx])
+
+    test_idx = np.asarray(split.test_idx, dtype=int)
+    test_prob = positive_class_proba(pipe, X.iloc[test_idx])
+    test_pred = df.iloc[test_idx].copy()
+    test_pred["score"] = test_prob * 100.0
+    test_pred["win_prob"] = test_prob
+
+    stability_idx = np.asarray(split.stability_idx, dtype=int)
+    stability_scores = pd.Series(np.nan, index=df.index, dtype=float, name="score")
+    if stability_idx.size:
+        stab_prob = positive_class_proba(pipe, X.iloc[stability_idx])
+        stability_scores.iloc[stability_idx] = stab_prob * 100.0
+    return pipe, test_pred, stability_scores.astype(float), feature_cols
+
+
+def _run_stage25_step(
+    *,
+    df: pd.DataFrame,
+    split: Any,
+    stability_split: Any,
+    kind: str,
+    dataset_tag: str,
+    seed: int,
+    harness: ValidationHarness,
+    tracker: ExperimentTracker,
+    make_plots: bool = False,
+) -> dict[str, Any]:
+    family = "stage25_logreg" if kind == "logreg" else "stage25_lightgbm"
+    prefix = "stage25_early_logreg" if kind == "logreg" else "stage25_early_lgbm"
+    n_train = int(split.meta.get("n_train_matches", 0))
+    all_available = int(split.meta.get("n_train_available_matches", n_train))
+    step_suffix = f"all_{n_train}" if n_train >= all_available else f"n{n_train}"
+    model_name = f"{prefix}_{dataset_tag}_{step_suffix}"
+    experiment_name = f"scaling_{dataset_tag}"
+    try:
+        pipe, test_pred, stability_scores, feature_cols = _fit_and_predict_stage25(
+            df=df, split=split, kind=kind, seed=seed
+        )
+    except ImportError as exc:
+        warnings.warn(f"Stage 2.5 model '{kind}' skipped: {exc}")
+        return {}
+
+    counts = _counts(df, split, stability_split)
+    split_cfg = {}
+    if kind == "logreg":
+        split_cfg = {
+            "group_col": "match_id",
+            "target_col": "win",
+            "seed": int(seed),
+            "stratify": True,
+            "rank_col": "player_rank",
+        }
+    resolved_config = {
+        "experiment_name": experiment_name,
+        "model_name": model_name,
+        "model_type": kind,
+        "model_family": family,
+        "feature_mode": "clean_individual_early",
+        "features": {
+            "resolved_columns": feature_cols,
+            "excluded_late_features": [
+                "turret_dpm",
+                "bounties_given",
+                "bounties_collected",
+                "team_bounties_presence_pct",
+            ],
+        },
+        "model": {"kind": kind, **_stage25_model_params(kind), "random_state": int(seed)},
+        "split": {
+            **split_cfg,
+            "method": "pinned_eval_set",
+            "seed": int(seed),
+            "summary": split.summary(),
+        },
+        "dataset_tag": dataset_tag,
+        "data": {
+            "source": data_source_label(df),
+            "path": df.attrs.get("data_path", ""),
+            "rows": int(len(df)),
+            "matches": int(df["match_id"].nunique()) if "match_id" in df.columns else None,
+        },
+        "scaling": {
+            "dataset_tag": dataset_tag,
+            "n_train_matches": counts["n_train_matches"],
+            "max_train_matches": split.meta.get("max_train_matches"),
+            "train_subsample_applied": split.meta.get("train_subsample_applied"),
+            "n_features": len(feature_cols),
+        },
+        "stability": {
+            "prediction_source": "out_of_sample_pinned_stability",
+            "pinned_matches": int(split.meta.get("n_stability_matches", 0)),
+            "min_matches": 20,
+        },
+    }
+    step_label = "all available train" if n_train >= all_available else f"{n_train} train matches"
+    train_idx = np.asarray(split.train_idx, dtype=int)
+    run = harness.run(
+        model_name=model_name,
+        eval_df=test_pred,
+        scores=test_pred["score"].to_numpy(dtype=float),
+        win_prob=test_pred["win_prob"].to_numpy(dtype=float),
+        model_type=kind,
+        experiment_name=experiment_name,
+        note=(
+            f"Stage 2.5 early-clean scaling study ({step_label}) | dataset_tag={dataset_tag}"
+        ),
+        config=resolved_config,
+        tracker=tracker,
+        model=pipe,
+        artifacts={
+            "predictions_test.parquet": test_pred,
+            "split_summary.json": split.summary(),
+        },
+        make_plots=make_plots,
+        plot_title=f"Stage 2.5 early-clean {kind} — scaling {step_label}",
+        split_seed=int(seed),
+        data_source=data_source_label(df),
+        dataset_tag=dataset_tag,
+        n_train_matches=counts["n_train_matches"],
+        n_train_rows=counts["n_train_rows"],
+        n_val_matches=counts["n_val_matches"],
+        n_test_matches=counts["n_test_matches"],
+        n_stability_players=counts["n_stability_players"],
+        stability_split=stability_split,
+        stability_df=df,
+        stability_scores=stability_scores,
+        stability_min_matches=20,
+        cohort_col="cohort",
+        cohort_value="stability",
+        stability_time_col="game_start_timestamp",
+        n_teammates=4,
+        teammate_seed=int(seed),
+        rank_col="player_rank",
+        tier_col="tier_label",
+        train_match_ids=df.iloc[train_idx]["match_id"].astype(str).unique()
+        if "match_id" in df.columns
+        else None,
+        details={
+            "model_family": family,
+            "stage": "2.5A_early_clean_scaling",
+            "dataset_tag": dataset_tag,
+            "n_train_matches": counts["n_train_matches"],
+            "n_train_rows": counts["n_train_rows"],
+            "n_val_matches": counts["n_val_matches"],
+            "n_test_matches": counts["n_test_matches"],
+            "n_stability_players": counts["n_stability_players"],
+            "n_features": len(feature_cols),
+            "step_label": step_label,
+        },
+    )
+    m = run.result.metrics
+    print(
+        f"[{model_name}] n_train={counts['n_train_matches']} "
+        f"auc={format_metric(m.get('win_roc_auc'))} "
+        f"rank_rho={format_metric(m.get('rank_spearman'))} "
+        f"sh_r={format_metric(m.get('split_half_r'))} "
+        f"mate={format_metric(m.get('teammate_corr'))} "
+        f"within_mate={format_metric(m.get('within_tier_teammate_corr'))}"
+    )
+    return {
+        "model_family": family,
+        "model_name": model_name,
+        "n_train_matches": counts["n_train_matches"],
+        "metrics": dict(m),
+    }
 
 
 def _run_cpi_reference(
@@ -434,8 +664,14 @@ def run_scaling_study(
     output_figure: str | Path | None = None,
     run_lgbm: bool = True,
     make_plots: bool = False,
+    include_stage25: bool = True,
 ) -> dict[str, Any]:
-    """Run the data scaling study and save scaling_curves.png."""
+    """Run the data scaling study and save scaling_curves.png.
+
+    Includes Stage 1 baseline LogReg/LightGBM (auto features), the CPI
+    reference, and Stage 2.5 early-clean LogReg/LightGBM models when
+    ``include_stage25`` is true.
+    """
     set_seed(int(seed))
     workspace = Path(workspace_root).resolve() if workspace_root is not None else ROOT
     if df is None:
@@ -532,6 +768,23 @@ def run_scaling_study(
             )
             if rec:
                 records.append(rec)
+        if include_stage25:
+            for kind in ("logreg", "lightgbm"):
+                if kind == "lightgbm" and not run_lgbm:
+                    continue
+                rec = _run_stage25_step(
+                    df=df,
+                    split=step_split,
+                    stability_split=stability_split,
+                    kind=kind,
+                    dataset_tag=dataset_tag,
+                    seed=int(seed),
+                    harness=harness,
+                    tracker=tracker,
+                    make_plots=make_plots,
+                )
+                if rec:
+                    records.append(rec)
         executed_sizes.append(raw_step)
 
     # Always include the "all available train" point when it is beyond the
@@ -556,6 +809,23 @@ def run_scaling_study(
             )
             if rec:
                 records.append(rec)
+        if include_stage25:
+            for kind in ("logreg", "lightgbm"):
+                if kind == "lightgbm" and not run_lgbm:
+                    continue
+                rec = _run_stage25_step(
+                    df=df,
+                    split=base_split,
+                    stability_split=stability_split,
+                    kind=kind,
+                    dataset_tag=dataset_tag,
+                    seed=int(seed),
+                    harness=harness,
+                    tracker=tracker,
+                    make_plots=make_plots,
+                )
+                if rec:
+                    records.append(rec)
         executed_sizes.append(available_train)
 
     # Benchmark #0 CPI reference: evaluated once on the same frozen exam.
@@ -640,6 +910,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output-figure", type=str, default=None)
     parser.add_argument("--set-plots", action="store_true", help="Also make per-run standard figures")
     parser.add_argument("--skip-lgbm", action="store_true")
+    parser.add_argument(
+        "--skip-stage25",
+        action="store_true",
+        help="Skip Stage 2.5 early-clean logreg/LightGBM scaling curves",
+    )
     return parser
 
 
@@ -662,6 +937,7 @@ def main(argv: list[str] | None = None) -> int:
         output_figure=args.output_figure,
         run_lgbm=not args.skip_lgbm,
         make_plots=args.set_plots,
+        include_stage25=not args.skip_stage25,
     )
     return 0
 

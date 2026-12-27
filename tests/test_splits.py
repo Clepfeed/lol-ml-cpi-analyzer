@@ -207,3 +207,132 @@ def test_stability_eval_empty_when_nobody_qualifies():
     assert split.rows.empty
     assert split.player_ids == []
     assert split.even_index.size == 0 and split.odd_index.size == 0
+
+
+def _pinned_fixture_frame():
+    rows = []
+    base_ts = 1_700_000_000
+    # 2,200 stratified matches (enough for 1000 test + 500 val + train).
+    for i in range(2200):
+        match_id = f"STRAT_{i:05d}"
+        tier = i % 10 + 1
+        for slot in range(10):
+            rows.append(
+                {
+                    "match_id": match_id,
+                    "player_id": f"reg_{i}_{slot}",
+                    "team_id": 100 if slot < 5 else 200,
+                    "position": ["TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT"][slot % 5],
+                    "win": int(slot % 2 == 0),
+                    "player_rank": tier,
+                    "tier_label": f"TIER_{tier}",
+                    "cohort": "stratified",
+                    "game_start_timestamp": base_ts + i * 60,
+                }
+            )
+    # 600 stability matches from 15 core players (>=20 games each).
+    for i in range(600):
+        match_id = f"STAB_{i:05d}"
+        tier = i % 10 + 1
+        core = f"stab_core_{i % 15:02d}"
+        for slot in range(10):
+            player = core if slot == 0 else f"stab_fill_{i}_{slot}"
+            rows.append(
+                {
+                    "match_id": match_id,
+                    "player_id": player,
+                    "team_id": 100 if slot < 5 else 200,
+                    "position": ["TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT"][slot % 5],
+                    "win": int(slot % 2 == 0),
+                    "player_rank": tier,
+                    "tier_label": f"TIER_{tier}",
+                    "cohort": "stability",
+                    "game_start_timestamp": base_ts + 1_000_000 + i * 60,
+                }
+            )
+    # 30 extra stability matches with only low-frequency (<20 games) players.
+    for i in range(30):
+        match_id = f"STAB_LOW_{i:03d}"
+        for slot in range(10):
+            rows.append(
+                {
+                    "match_id": match_id,
+                    "player_id": f"lowfreq_{i}_{slot}",
+                    "team_id": 100 if slot < 5 else 200,
+                    "position": ["TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT"][slot % 5],
+                    "win": int(slot % 2 == 0),
+                    "player_rank": 4,
+                    "tier_label": "TIER_4",
+                    "cohort": "stability",
+                    "game_start_timestamp": base_ts + 2_000_000 + i * 60,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_pinned_split_isolates_entire_stability_cohort_from_train(tmp_path):
+    from src.splits import (
+        assert_pinned_disjoint,
+        load_pinned_eval_ids,
+        make_pinned_splits,
+    )
+
+    df = _pinned_fixture_frame()
+    pinned_path = tmp_path / "pinned_eval_ids.json"
+    split = make_pinned_splits(df, pinned_path=pinned_path, seed=42)
+    info = assert_pinned_disjoint(split, df)
+    # 600 eligible stability matches are pinned; the 30 low-frequency matches
+    # are held out via excluded_stability_idx, never in train.
+    assert split.meta["n_stability_matches"] == 600
+    assert split.meta["n_excluded_stability_matches"] == 30
+    assert info["n_stability_groups"] == 600
+    assert info["n_excluded_stability_groups"] == 30
+    train_df = df.iloc[split.train_idx]
+    assert train_df["match_id"].nunique() == 700
+    assert (train_df["cohort"].str.lower() == "stratified").all()
+    assert set(train_df["cohort"].str.lower()) == {"stratified"}
+    assert set(df.iloc[split.train_idx]["match_id"]).isdisjoint(
+        set(df.loc[df["cohort"] == "stability", "match_id"])
+    )
+    # Low-frequency stability matches are not part of pinned stability exam.
+    payload = load_pinned_eval_ids(pinned_path)
+    assert len(payload["stability_match_ids"]) == 600
+    assert set(df.iloc[split.excluded_stability_idx]["match_id"]) == {
+        f"STAB_LOW_{i:03d}" for i in range(30)
+    }
+
+
+def test_refresh_stability_pin_updates_only_stability_block(tmp_path):
+    from src.splits import (
+        assert_pinned_disjoint,
+        load_pinned_eval_ids,
+        make_pinned_splits,
+        save_pinned_eval_ids,
+    )
+
+    df = _pinned_fixture_frame()
+    pinned_path = tmp_path / "pinned_eval_ids.json"
+    first = make_pinned_splits(df, pinned_path=pinned_path, seed=42)
+    initial = load_pinned_eval_ids(pinned_path)
+    frozen_test = list(initial["test_match_ids"])
+    frozen_val = list(initial["val_match_ids"])
+
+    # Simulate an old snapshot where only a subset of stability matches was pinned.
+    stale = dict(initial)
+    stale["stability_match_ids"] = list(initial["stability_match_ids"][:100])
+    save_pinned_eval_ids(stale, pinned_path)
+    refreshed = make_pinned_splits(
+        df, pinned_path=pinned_path, seed=42, refresh_stability_pin=True
+    )
+    payload = load_pinned_eval_ids(pinned_path)
+    assert payload["test_match_ids"] == frozen_test
+    assert payload["val_match_ids"] == frozen_val
+    assert len(payload["stability_match_ids"]) == 600
+    assert payload["stability_refreshed_at"]
+    assert refreshed.meta["stability_refreshed_now"] is True
+    assert_pinned_disjoint(refreshed, df)
+    train_matches = set(df.iloc[refreshed.train_idx]["match_id"])
+    assert train_matches.isdisjoint(set(payload["stability_match_ids"]))
+    assert train_matches.isdisjoint(
+        set(df.loc[df["cohort"] == "stability", "match_id"])
+    )

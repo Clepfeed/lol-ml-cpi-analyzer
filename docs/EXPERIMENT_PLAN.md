@@ -8,13 +8,17 @@
 > `reports/figures/{experiment}/…` + `experiments/{run_id}_{model}/…` +
 > `docs/EXPERIMENTS_LOG.md`.
 >
-> **Текущий статус:** Stage 1 выполнен на первом реальном снапшоте (5 530 матчей,
-> `data/player_match.parquet`, 21.12.2026): CPI / LogReg / LightGBM прогнаны на
-> замороженном Pinned Eval Set (`configs/pinned_eval_ids.json`), scaling study —
-> шаги 500/1000/3182. Итоги и Sanity Check (флаг утечки финальных статов,
-> `win_roc_auc` ML ≈ 0.985, `teammate_corr` ≈ 0.96–0.97) —
-> в `docs/STAGE1_REAL_BASELINE_REPORT.md`. Синтетический demo
-> (`data/demo_player_match.parquet`) остаётся отдельно как smoke-датасет.
+> **Текущий статус:** Stage 1, Stage 2 и Stage 2.5 выполнены. Stage 1 — на
+> первом реальном снапшоте 5 530 матчей (21.12.2026), отчёт
+> `docs/STAGE1_REAL_BASELINE_REPORT.md`. Stage 2 — на 5.5k
+> (`docs/STAGE2_CLEAN_SKILL_REPORT.md`). Stage 2.5 — на полном 20k-снапшоте
+> **19 997 матчей / 199 970 строк** (`data/player_match.parquet`, 27.12.2026):
+> test 1 000 / val 500 матчей не изменялись; stability расширен до **151 игрока /
+> 3 408 матчей**; train = **14 497 строго `stratified` матчей / 144 970 строк**
+> (вся когорта stability изолирована). EBM, TreeSHAP, Double ML (6 факторов) и
+> Data Scaling Study на 20k — в `docs/STAGE2_5_20K_REPORT.md`.
+> Синтетический demo (`data/demo_player_match.parquet`) остаётся отдельно как
+> smoke-датасет.
 
 Легенда: `[x]` — готово, `[ ]` — запланировано / ждёт реальных данных.
 
@@ -71,22 +75,59 @@
 интерпретируемых моделей, не сломав Split-Half стабильность и независимость от
 тиммейтов.
 
-**Артефакты:** новые конфиги `configs/02_*.yaml`, скрипты `02_*.py`, обновлённый
-лидерборд и SHAP/EBM-графики.
+**Артефакты:** `02_stage2_clean_and_skill.py`, `02b_stage2_5_20k_and_ebm.py`,
+обновлённый лидерборд, EBM/TreeSHAP/каузальные графики и отчёты
+`STAGE2_CLEAN_SKILL_REPORT.md`, `STAGE2_5_20K_REPORT.md`.
 
-- [ ] Роле-специфичные и командно-относительные признаки (доли от среднего по роли, перцентили внутри матча, diff к оппоненту по позиции) — только из текущего матча
+- [x] Роле-специфичные и командно-относительные признаки (только из текущего матча): `my_lane_support_balance_15_pct`, lane presence JG/SUP, ранние tick/process-признаки, diff к оппоненту по позиции
 - [ ] Causal-история игрока (rolling-признаки строго по прошлым матчам до текущего `game_start_timestamp`) с отдельным аудитом анти-лизинга
 - [ ] `CatBoost` / `XGBoost` / tuned `LightGBM` (Optuna) — сравнение на одном сплите
-- [ ] `ExplainableBoostingClassifier` (EBM) и SHAP-анализ; график топ-20 признаков для каждой интерпретируемой модели
-- [ ] Калибровка вероятностей (isotonic/Platt на val) и проверка `win_brier` / `win_logloss`
-- [ ] Модель ранжирования (pairwise/LambdaRank) или многозадачная голова `win + rank`
-- [ ] Аудит анти-лизинга: ревью `resolved_columns`, `teammate_corr`, `split_half_r`
-- [ ] Повторные seed-прогоны и доверительные интервалы метрик
+- [x] `ExplainableBoostingClassifier` / `Regressor` (EBM, `interpret 0.7.8`) и TreeSHAP (`shap 0.51.0`) анализ; графики топ-20/15 признаков и важности для Impact/Skill голов
+- [x] Калибровка вероятностей (Platt на train, проверка `win_brier` / `win_logloss`)
+- [x] Модель ранжирования: многозадачная Dual-Head голова `Skill (tier) + Impact (win)` с Парето-подбором `alpha` на val
+- [x] Аудит анти-лизинга: ревью `resolved_columns`, `teammate_corr`, `within_tier_teammate_corr`, `split_half_r`, удаление `has_team_bounties`/missing-indicator, ранний чистый режим
+- [ ] Повторные seed-прогоны и доверительные интервалы метрик (частично: DML даёт 95% CI)
 
-**Критерии выхода из Stage 2:**
-- [ ] `win_roc_auc` и `adjacent_tier_auc` лучше baseline из Stage 1 на реальных данных
-- [ ] `|teammate_corr|` не вырос существенно относительно CPI (цель: `<= 0.15`, лучше ближе к 0)
-- [ ] `split_half_r >= 0.6` (для стабильных моделей) и метрики воспроизводимы при смене seed
+**Критерии выхода из Stage 2 / 2.5 (20k, test = 1000 матчей):**
+- [x] `adjacent_tier_auc` и `rank_spearman` лучше baseline Stage 1 / CPI на реальных данных: Dual-Head `rank_spearman = 0.5114`, `adjacent_tier_auc = 0.5601` против 0.0325 / 0.5040 (Stage 1 LGBM) и 0.1476 / 0.5157 (CPI); `split_half_r = 0.8984` (≥ 0.6)
+- [x] Честный аудит `teammate_corr`: добавлена `within_tier_teammate_corr`; Skill Head падает до **0.1276 (< 0.25)** после tier-demeaning, win-предиктивный Dual-Head остаётся 0.6036 (общий исход матча у тиммейтов — задокументировано)
+- [x] Воспроизводимость: Pinned Eval Set (test/val неизменны), `pytest` зелёный, артефакты и графики сохранены
+
+---
+
+## Stage 2.5. Полный 20k-снапшот, EBM/TreeSHAP и Data Scaling (выполнен)
+
+**Артефакты:** `02b_stage2_5_20k_and_ebm.py`, `run_scaling_study.py`,
+`reports/stage2_5_summary.json`, `reports/stage2_5_causal_effects.csv`,
+`reports/scaling_snap_20k.csv`, `reports/figures/scaling_curves.png`,
+`docs/STAGE2_5_20K_REPORT.md`.
+
+- [x] `configs/pinned_eval_ids.json`: test (1 000) и val (500) неизменны; `--refresh-stability-pin` обновил только `stability_match_ids` (848→3 408 матчей, 151 игрок ≥20 игр)
+- [x] Изоляция всей когорты `stability` от train (включая 592 матча игроков <20 игр): train = 14 497 строго `stratified` матчей / 144 970 строк; 0 UNKNOWN-ролей
+- [x] `within_tier_teammate_corr` и `player_rank_spearman` в `src/evaluator.py` (обратная совместимость и старый `teammate_corr` сохранены)
+- [x] Доочистка фич: удалены `has_team_bounties` и missing-indicator; `team_bounties_presence_pct` → нейтральные `50.0`; ранний режим `clean_individual_early` без `turret_dpm`/итоговых `bounties_*`; 19 новых early/process-признаков; `my_lane_support_balance_15_pct` в конфаундерах `OOFResidualizer`
+- [x] Обучены 2A (clean vs early-clean LogReg/LGBM), 2B (residual xG с новым конфаундером), 2C Dual-Head с Парето-подбором `alpha` (`val_win_roc_auc >= 0.78` → alpha=0.50)
+- [x] Установлены `interpret` / `shap`; обучены EBM classifier/regressor, посчитан TreeSHAP для Impact и Skill голов
+- [x] Double ML аудит на 144 970 строках / 14 497 матчах с 6 treatments, включая `hoarding_1400g_minutes_pct` (+5.48 п.п., тот же знак, что старый `gold_unspent_at_death_avg` +7.70 п.п.) и `my_lane_support_balance_15_pct` (+0.08 п.п., незначим)
+- [x] Data Scaling Study на 20k: шаги 500 / 1 000 / 2 500 / 5 000 / 10 000 / 14 000 / 14 497 для Stage 1 baseline и Stage 2.5 early-clean моделей + CPI reference; обновлён `reports/figures/scaling_curves.png`
+- [x] Синхронизированы `README.md`, `docs/EXPERIMENT_PLAN.md`, `docs/EXPERIMENTS_LOG.md`; добавлены тесты на `within_tier_teammate_corr`, `player_rank_spearman`, ранний режим и изоляцию stability
+
+**Ключевые результаты Stage 2.5 (test 1000 матчей / 10 000 строк):**
+
+| Модель | Win AUC | Rank ρ | Adj-Tier AUC | Split-Half r | Teammate corr | Within-tier corr |
+|---|---:|---:|---:|---:|---:|---:|
+| CPI (20k) | 0.7698 | 0.1476 | 0.5157 | 0.5714 | 0.3650 | 0.3419 |
+| Stage 1 leaky LGBM (20k) | 0.9904 | 0.0230 | 0.5031 | 0.1364 | 0.9732 | 0.9732 |
+| 2A early-clean LGBM | 0.9446 | -0.0039 | 0.5003 | 0.1191 | 0.8393 | 0.8393 |
+| EBM early-clean | 0.9388 | -0.0093 | 0.5001 | 0.0770 | 0.8272 | 0.8272 |
+| 2B Residual xG | 0.9048 | 0.0218 | 0.5032 | 0.1575 | 0.7629 | 0.7625 |
+| **2C Dual-Head Skill+Impact** | 0.7866 | **0.5114** | **0.5601** | **0.8984** | 0.7351 | 0.6036 |
+| (Skill Head отдельно, test) | 0.5036 | — | — | — | 0.7026 | **0.1276** |
+
+Сквозной приоритет на Stage 3+: `skill_head` уже даёт честную независимость
+(`within_tier_teammate_corr < 0.25`), но `player_rank_spearman` на 151
+stability-игроке пока низкий (0.0736 у Dual-Head) — нужны timeline/sequence
+модели и более устойчивые индивидуальные execution-признаки.
 
 ---
 

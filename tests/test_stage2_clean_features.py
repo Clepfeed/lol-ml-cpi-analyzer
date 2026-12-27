@@ -8,6 +8,7 @@ import pytest
 from sklearn.linear_model import LinearRegression
 
 from src.deconfound import (
+    DEFAULT_DECONFOUNDER_NUMERIC,
     DEFAULT_RESIDUAL_TARGETS,
     OOFResidualizer,
     build_stage2_feature_frame,
@@ -17,6 +18,7 @@ from src.features import (
     CLEAN_INDIVIDUAL_FEATURES,
     CLEAN_INDIVIDUAL_NUMERIC,
     SKILL_HEAD_FEATURES,
+    SKILL_HEAD_NUMERIC,
     TEAM_AND_OUTCOME_PROXIES,
     LeakageError,
     add_clean_individual_features,
@@ -71,6 +73,26 @@ def _clean_formula_frame() -> pd.DataFrame:
             "item_1_time_diff_vs_opp_sec": [-60.0, 30.0],
             "turret_plates_taken": [5.0, 1.0],
             "opp_turret_plates_taken": [2.0, 3.0],
+            # Stage 2.5 new early lane / process features.
+            "my_lane_support_balance_15_pct": [10.0, np.nan],
+            "sup_roam_presence_15_pct": [np.nan, 25.0],
+            "jg_lane_pressure_15_pct": [np.nan, np.nan],
+            "ally_jg_my_lane_presence_15_pct": [12.0, np.nan],
+            "enemy_jg_my_lane_presence_15_pct": [8.0, np.nan],
+            "ally_sup_my_lane_presence_15_pct": [15.0, np.nan],
+            "enemy_sup_my_lane_presence_15_pct": [9.0, np.nan],
+            "lane_minions_first_10m": [80, 10],
+            "jungle_cs_first_10m": [0.0, 20.0],
+            "max_cs_adv_lane_opp": [15.0, 2.0],
+            "effective_heal_and_shielding": [3000.0, 600.0],
+            "save_ally_from_death": [5.0, 2.0],
+            "control_ward_river_enemy_half_pct": [40.0, 55.0],
+            "dodge_skillshots_small_window": [12, 3],
+            "land_skillshots_early": [20, 4],
+            "hoarding_1400g_minutes_pct": [5.0, 12.0],
+            "dead_time_pct": [8.0, 12.0],
+            "first_dragon_presence": [True, False],
+            "first_voidgrubs_presence": [False, True],
             # Forbidden raw / team / tier columns that must never enter X.
             "kills": [9, 1],
             "assists": [10, 12],
@@ -163,9 +185,26 @@ def test_add_clean_individual_features_formulas_are_deterministic():
     assert row0["never_died"] == pytest.approx(1.0)
     assert row0["first_death_sec_filled"] == pytest.approx(1800.0)
     assert row0["gold_unspent_at_death_avg"] == pytest.approx(0.0)
-    assert row0["has_team_bounties"] == pytest.approx(0.0)
+    # Stage 2.5: missing presence is neutrally imputed to 50, no indicator flag.
+    assert row0["team_bounties_presence_pct"] == pytest.approx(50.0)
+    assert "has_team_bounties" not in out.columns
     assert row0["plates_diff"] == pytest.approx(3.0)
     assert row0["position"] == "MID"
+    # New Stage 2.5 features: per-minute / per-30m normalisations + role fills.
+    assert row0["effective_heal_and_shielding"] == pytest.approx(3000.0 / 30.0)
+    assert row1["effective_heal_and_shielding"] == pytest.approx(600.0 / 10.0)
+    assert row0["save_ally_from_death"] == pytest.approx(5.0)
+    assert row1["save_ally_from_death"] == pytest.approx(2.0 / 10.0 * 30.0)
+    assert row0["my_lane_support_balance_15_pct"] == pytest.approx(10.0)
+    assert row1["my_lane_support_balance_15_pct"] == pytest.approx(0.0)  # SUPPORT
+    assert row0["sup_roam_presence_15_pct"] == pytest.approx(0.0)
+    assert row1["sup_roam_presence_15_pct"] == pytest.approx(25.0)
+    assert row0["jg_lane_pressure_15_pct"] == pytest.approx(0.0)
+    assert row0["ally_jg_my_lane_presence_15_pct"] == pytest.approx(12.0)
+    assert row1["ally_jg_my_lane_presence_15_pct"] == pytest.approx(0.0)
+    assert row0["first_dragon_presence"] == pytest.approx(1.0)
+    assert row1["first_voidgrubs_presence"] == pytest.approx(1.0)
+    assert row0["lane_minions_first_10m"] == pytest.approx(80.0)
 
     assert row1["dpm"] == pytest.approx(6000.0 / 10.0)
     assert row1["dgr"] == pytest.approx(10.0 / 25.0)
@@ -176,7 +215,7 @@ def test_add_clean_individual_features_formulas_are_deterministic():
     assert row1["never_died"] == pytest.approx(0.0)
     assert row1["first_death_sec_filled"] == pytest.approx(120.0)
     assert row1["gold_unspent_at_death_avg"] == pytest.approx(500.0)
-    assert row1["has_team_bounties"] == pytest.approx(1.0)
+    assert row1["team_bounties_presence_pct"] == pytest.approx(40.0)
     assert row1["plates_diff"] == pytest.approx(-2.0)
     # dgr denominator is floored at max(1.0, team_gold_pct).
     raw_floor = raw.iloc[[0]].copy()
@@ -195,27 +234,104 @@ def test_add_clean_individual_features_formulas_are_deterministic():
 
 
 def test_skill_head_features_exclude_tier_and_proxies():
-    assert list(SKILL_HEAD_FEATURES) == [
-        "cspm",
-        "vision_per_m",
-        "wards_placed_per_m",
-        "wards_cleared_per_m",
-        "control_wards_per_m",
-        "level_6_seconds",
-        "first_death_sec_filled",
-        "never_died",
-        "deaths_per_30m",
-        "isolated_deaths_per_30m",
-        "gold_unspent_at_death_avg",
-        "dpm",
-        "dgr",
+    assert list(SKILL_HEAD_FEATURES) == [*list(SKILL_HEAD_NUMERIC), "position"]
+    for forbidden in (
+        "tier",
+        "tier_label",
+        "tier_numeric",
+        "player_rank",
+        "win",
+        "has_team_bounties",
         "team_bounties_presence_pct",
-        "position",
-    ]
-    for forbidden in ("tier", "tier_label", "tier_numeric", "player_rank", "win"):
-        assert forbidden not in SKILL_HEAD_FEATURES
+        "turret_dpm",
+        "bounties_given",
+        "bounties_collected",
+    ):
+        assert forbidden not in SKILL_HEAD_FEATURES, forbidden
     assert find_team_or_outcome_proxies(SKILL_HEAD_FEATURES) == []
     assert find_leaky_columns(SKILL_HEAD_FEATURES) == []
+    # Stage 2.5 new execution / process features are present.
+    for expected in (
+        "lane_minions_first_10m",
+        "jungle_cs_first_10m",
+        "effective_heal_and_shielding",
+        "save_ally_from_death",
+        "control_ward_river_enemy_half_pct",
+        "dodge_skillshots_small_window",
+        "land_skillshots_early",
+        "hoarding_1400g_minutes_pct",
+        "dead_time_pct",
+        "first_dragon_presence",
+        "first_voidgrubs_presence",
+    ):
+        assert expected in SKILL_HEAD_FEATURES
+
+
+def test_early_clean_regime_excludes_late_features_and_rejects_explicit():
+    raw = _clean_formula_frame()
+    full_cols = select_feature_columns(
+        raw, feature_mode="clean_individual", categorical_features=["position"]
+    )
+    early_cols = select_feature_columns(
+        raw,
+        feature_mode="clean_individual_early",
+        categorical_features=["position"],
+    )
+    assert "turret_dpm" in full_cols
+    assert "bounties_given" in full_cols and "bounties_collected" in full_cols
+    assert "team_bounties_presence_pct" in full_cols
+    for late in ("turret_dpm", "bounties_given", "bounties_collected", "team_bounties_presence_pct"):
+        assert late not in early_cols
+    assert "has_team_bounties" not in early_cols
+    assert "my_lane_support_balance_15_pct" in early_cols
+    assert "effective_heal_and_shielding" in early_cols
+    with pytest.raises(LeakageError):
+        select_feature_columns(
+            raw,
+            feature_cols=["dpm", "turret_dpm"],
+            feature_mode="clean_individual_early",
+        )
+    # The neutral imputation removes the missing-indicator leak for team bounties.
+    from src.features import build_preprocessor, split_feature_types
+
+    enriched = add_clean_individual_features(raw)
+    numeric, categorical = split_feature_types(enriched, early_cols, ["position"])
+    prep = build_preprocessor(numeric, categorical, add_missing_indicator=True)
+    X = prepare_feature_frame(enriched, early_cols, categorical)
+    prep.fit(X)
+    names = [str(n) for n in prep.get_feature_names_out()]
+    assert not any("team_bounties_presence_pct" in n and "missingindicator" in n for n in names)
+
+
+def test_stage25_new_features_are_in_clean_individual():
+    for name in (
+        "my_lane_support_balance_15_pct",
+        "sup_roam_presence_15_pct",
+        "jg_lane_pressure_15_pct",
+        "ally_jg_my_lane_presence_15_pct",
+        "enemy_jg_my_lane_presence_15_pct",
+        "ally_sup_my_lane_presence_15_pct",
+        "enemy_sup_my_lane_presence_15_pct",
+        "lane_minions_first_10m",
+        "jungle_cs_first_10m",
+        "max_cs_adv_lane_opp",
+        "effective_heal_and_shielding",
+        "save_ally_from_death",
+        "control_ward_river_enemy_half_pct",
+        "dodge_skillshots_small_window",
+        "land_skillshots_early",
+        "hoarding_1400g_minutes_pct",
+        "dead_time_pct",
+        "first_dragon_presence",
+        "first_voidgrubs_presence",
+    ):
+        assert name in CLEAN_INDIVIDUAL_NUMERIC, name
+        assert name in CLEAN_INDIVIDUAL_FEATURES, name
+    assert "has_team_bounties" not in CLEAN_INDIVIDUAL_FEATURES
+    assert "my_lane_support_balance_15_pct" in build_stage2_feature_frame(
+        _clean_formula_frame()
+    ).columns
+    assert "my_lane_support_balance_15_pct" in DEFAULT_DECONFOUNDER_NUMERIC
 
 
 def test_stage2_context_features_are_not_in_clean_selection():

@@ -48,7 +48,10 @@ from .splits import MissingCohortError, StabilityEvalSplit, make_stability_eval
 WIN_METRICS: tuple[str, ...] = ("win_roc_auc", "win_logloss", "win_brier")
 RANK_METRICS: tuple[str, ...] = ("rank_spearman", "adjacent_tier_auc")
 STABILITY_METRICS: tuple[str, ...] = ("split_half_r", "split_half_spearman")
-INDEPENDENCE_METRICS: tuple[str, ...] = ("teammate_corr",)
+INDEPENDENCE_METRICS: tuple[str, ...] = (
+    "teammate_corr",
+    "within_tier_teammate_corr",
+)
 FIDELITY_METRICS: tuple[str, ...] = (
     "teacher_fidelity_r2",
     "teacher_fidelity_spearman",
@@ -79,6 +82,7 @@ METRIC_LABELS: dict[str, str] = {
     "split_half_r": "Split-Half Pearson r",
     "split_half_spearman": "Split-Half Spearman ρ",
     "teammate_corr": "Teammate corr (≈0 honest)",
+    "within_tier_teammate_corr": "Within-tier teammate corr (≈0 honest)",
     "teacher_fidelity_r2": "Teacher fidelity R²",
     "teacher_fidelity_spearman": "Teacher fidelity Spearman ρ",
 }
@@ -576,6 +580,212 @@ def compute_teammate_corr(
     return corr, details
 
 
+def _tier_values(df: pd.DataFrame, tier_col: str | None = None) -> tuple[pd.Series | None, str | None]:
+    column = _resolve_column(
+        df,
+        tier_col,
+        ("tier_label", "tier", "tier_numeric", "player_rank"),
+    )
+    if column is None:
+        return None, None
+    series = df[column]
+    if pd.api.types.is_numeric_dtype(series) or pd.api.types.is_bool_dtype(series):
+        values = pd.to_numeric(series, errors="coerce").round().astype("string")
+    else:
+        values = series.astype("string").str.strip().str.upper()
+    values = values.where(values.notna() & ~values.isin(["", "<NA>"]), pd.NA)
+    return values, column
+
+
+def compute_within_tier_teammate_corr(
+    df: pd.DataFrame,
+    scores: pd.Series,
+    *,
+    tier_col: str | None = None,
+    match_col: str | None = "match_id",
+    team_col: str | None = "team_id",
+    n_teammates: int = 4,
+    seed: int = 42,
+) -> tuple[float | None, dict[str, Any]]:
+    """Teammate correlation after removing the match/player tier main effect.
+
+    All 10 players of a match usually share one ``tier_label``.  Raw
+    ``teammate_corr`` therefore mixes true team dependence with the common
+    tier level.  Here each player's score is demeaned by the mean score of its
+    tier group (computed on ``df``, i.e. the eval/test frame), then the same
+    leave-self-out teammate correlation is computed on those within-tier
+    residuals.  Raw ``teammate_corr`` is preserved separately.
+    """
+    details: dict[str, Any] = {
+        "n_pairs": 0,
+        "n_teammates": int(n_teammates),
+        "n_tiers": 0,
+        "method": "demean_score_by_tier_then_teammate_corr",
+    }
+    tiers, resolved_col = _tier_values(df, tier_col)
+    details["tier_col"] = resolved_col
+    if tiers is None:
+        details["reason"] = "missing_tier_column"
+        return None, details
+    if isinstance(scores, pd.Series):
+        if df.index.isin(scores.index).all():
+            score_array = pd.to_numeric(
+                scores.reindex(df.index), errors="coerce"
+            ).to_numpy(dtype=float)
+        else:
+            score_array = pd.to_numeric(scores, errors="coerce").to_numpy(dtype=float)
+    else:
+        score_array = np.asarray(scores, dtype=float).ravel()
+    if len(score_array) != len(df):
+        raise ValueError(
+            f"'scores' length ({len(score_array)}) does not match DataFrame rows ({len(df)})"
+        )
+    work = pd.DataFrame(
+        {"tier": tiers.to_numpy(), "score": score_array}, index=df.index
+    )
+    valid = work["tier"].notna() & np.isfinite(work["score"].to_numpy(dtype=float))
+    work = work.loc[valid]
+    if work.empty:
+        details["reason"] = "no_valid_rows"
+        return None, details
+    tier_counts = work.groupby("tier", sort=False)["score"].size()
+    eligible_tiers = tier_counts[tier_counts >= 2].index
+    work = work.loc[work["tier"].isin(eligible_tiers)].copy()
+    details["n_tiers"] = int(work["tier"].nunique())
+    if work.empty or work["tier"].nunique() < 1:
+        details["reason"] = "not_enough_tiers"
+        return None, details
+    tier_mean = work.groupby("tier", sort=False)["score"].transform("mean")
+    demeaned = pd.Series(np.nan, index=df.index, dtype="float64")
+    demeaned.loc[work.index] = (
+        work["score"].to_numpy(dtype=float) - tier_mean.to_numpy(dtype=float)
+    )
+    corr, inner = compute_teammate_corr(
+        df,
+        demeaned,
+        match_col=match_col,
+        team_col=team_col,
+        n_teammates=n_teammates,
+        seed=seed,
+    )
+    details.update(inner)
+    details["n_tiers"] = int(work["tier"].nunique())
+    details["tier_col"] = resolved_col
+    details["method"] = "demean_score_by_tier_then_teammate_corr"
+    return corr, details
+
+
+def compute_player_rank_spearman(
+    stability_split: StabilityEvalSplit | None,
+    stability_scores: pd.Series | None,
+    df: pd.DataFrame | None,
+    *,
+    rank_col: str | None = None,
+    player_col: str = "player_id",
+) -> tuple[float | None, dict[str, Any]]:
+    """Spearman(player's mean stability-cohort score, player's rank).
+
+    Uses the stability sample where every retained player has >= min_matches
+    games; averages the player's score across all their stability games and
+    correlates it with the player's numeric tier (1..10).  Returned in
+    ``details`` (not a leaderboard column) as a long-run rank-quality check.
+    """
+    details: dict[str, Any] = {
+        "n_players": 0,
+        "n_rows": 0,
+        "rank_col": None,
+        "reason": None,
+    }
+    if stability_split is None or stability_split.rows.empty:
+        details["reason"] = "no_stability_rows"
+        return None, details
+    if stability_scores is None or df is None:
+        details["reason"] = "missing_scores_or_frame"
+        return None, details
+    rows = stability_split.rows
+    if "player_id" not in rows.columns or "row_index" not in rows.columns:
+        details["reason"] = "missing_stability_columns"
+        return None, details
+
+    try:
+        ranks = resolve_player_rank(df, rank_col)
+        resolved_rank_col = rank_col or next(
+            (c for c in ("player_rank", "tier_numeric", "tier_label", "tier") if c in df.columns),
+            None,
+        )
+        details["rank_col"] = resolved_rank_col
+    except (KeyError, ValueError) as exc:
+        details["reason"] = f"rank_unavailable: {exc}"
+        return None, details
+    ranks = pd.Series(np.asarray(ranks, dtype=float), index=df.index)
+
+    row_index = rows["row_index"].to_numpy()
+    if isinstance(stability_scores, pd.Series):
+        s = stability_scores
+        if row_index.size and np.isin(row_index, s.index.to_numpy()).all():
+            score_aligned = pd.to_numeric(
+                s.reindex(row_index), errors="coerce"
+            ).to_numpy(dtype=float)
+        elif len(s) == len(df):
+            score_aligned = pd.to_numeric(
+                s.iloc[row_index], errors="coerce"
+            ).to_numpy(dtype=float)
+        elif len(s) == len(rows):
+            score_aligned = pd.to_numeric(s, errors="coerce").to_numpy(dtype=float)
+        else:
+            score_aligned = pd.Series(s, dtype=float).reindex(row_index).to_numpy(dtype=float)
+    else:
+        array = np.asarray(stability_scores, dtype=float).ravel()
+        if len(array) == len(df):
+            score_aligned = array[row_index]
+        elif len(array) == len(rows):
+            score_aligned = array
+        else:
+            score_aligned = np.full(len(rows), np.nan, dtype=float)
+
+    if row_index.size and df.index.isin(row_index).all():
+        rank_aligned = ranks.reindex(row_index).to_numpy(dtype=float)
+    elif "row_pos" in rows.columns:
+        rank_aligned = ranks.to_numpy(dtype=float)[
+            rows["row_pos"].to_numpy(dtype=int)
+        ]
+    else:
+        rank_aligned = np.full(len(rows), np.nan, dtype=float)
+
+    work = pd.DataFrame(
+        {
+            "player": rows["player_id"].to_numpy(),
+            "score": score_aligned,
+            "rank": rank_aligned,
+        }
+    )
+    work = work[
+        work["player"].notna()
+        & np.isfinite(work["score"].to_numpy(dtype=float))
+        & np.isfinite(work["rank"].to_numpy(dtype=float))
+    ]
+    details["n_rows"] = int(len(work))
+    if work.empty:
+        details["reason"] = "no_valid_stability_rows"
+        return None, details
+    per_player = work.groupby("player", sort=False).agg(
+        mean_score=("score", "mean"),
+        rank=("rank", "median"),
+        n_games=("score", "size"),
+    )
+    details["n_players"] = int(len(per_player))
+    if len(per_player) < 3:
+        details["reason"] = "fewer_than_3_players"
+        return None, details
+    value = _spearman(
+        per_player["mean_score"].to_numpy(dtype=float),
+        per_player["rank"].to_numpy(dtype=float),
+    )
+    if value is None:
+        details["reason"] = "constant_player_scores_or_ranks"
+    return _to_float_or_none(value), details
+
+
 def compute_teacher_fidelity(
     student_scores: Any,
     teacher_scores: Any,
@@ -632,6 +842,7 @@ def evaluate_predictions(
     teacher_col: str = "teacher_score",
     win_col: str | None = None,
     rank_col: str | None = None,
+    tier_col: str | None = None,
     player_col: str | None = None,
     match_col: str | None = None,
     team_col: str | None = None,
@@ -823,6 +1034,17 @@ def evaluate_predictions(
         details["stability_summary"] = stability_split.summary()
     details["stability_reason"] = details.get("stability", {}).get("reason")
 
+    # Long-run player rank quality on the stability cohort (>= min_matches).
+    player_rank_rho, player_rank_details = compute_player_rank_spearman(
+        stability_split,
+        stab_score_series if stability_split is not None else None,
+        stab_frame,
+        rank_col=rank_col,
+        player_col=player_name or "player_id",
+    )
+    details["player_rank_spearman"] = player_rank_rho
+    details["player_rank_spearman_details"] = player_rank_details
+
     # 4. Teammate independence --------------------------------------------
     mate_seed = int(teammate_seed if teammate_seed is not None else eval_seed)
     teammate_corr, teammate_details = compute_teammate_corr(
@@ -834,6 +1056,17 @@ def evaluate_predictions(
         seed=mate_seed,
     )
     metrics["teammate_corr"] = teammate_corr
+    within_tier_corr, within_tier_details = compute_within_tier_teammate_corr(
+        eval_df,
+        score_series,
+        tier_col=tier_col,
+        match_col=match_name,
+        team_col=team_name,
+        n_teammates=n_teammates,
+        seed=mate_seed,
+    )
+    metrics["within_tier_teammate_corr"] = within_tier_corr
+    teammate_details["within_tier"] = within_tier_details
     details["teammate"] = teammate_details
 
     # 5. Teacher fidelity (Student distillation) ---------------------------

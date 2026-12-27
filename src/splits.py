@@ -840,13 +840,22 @@ def save_pinned_eval_ids(
 
 @dataclass
 class PinnedSplit:
-    """Pinned exam split: frozen test/val/stability + growing train pool."""
+    """Pinned exam split: frozen test/val/stability + growing train pool.
+
+    ``excluded_stability_idx`` contains stability-cohort rows that are *not*
+    part of the pinned stability exam (e.g. players with < min_matches games).
+    They are held out from train as well, so no stability-cohort match can
+    ever leak into the training pool.
+    """
 
     train_idx: np.ndarray
     val_idx: np.ndarray
     test_idx: np.ndarray
     stability_idx: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))
     meta: dict[str, Any] = field(default_factory=dict)
+    excluded_stability_idx: np.ndarray = field(
+        default_factory=lambda: np.array([], dtype=int)
+    )
 
     def split_labels(self, n_rows: int | None = None) -> pd.Series:
         indices = [
@@ -854,6 +863,7 @@ class PinnedSplit:
             self.val_idx,
             self.test_idx,
             self.stability_idx,
+            self.excluded_stability_idx,
         ]
         size = int(max((int(np.max(a)) if len(a) else -1) for a in indices) + 1)
         if n_rows is not None:
@@ -863,6 +873,7 @@ class PinnedSplit:
         labels[self.val_idx] = "val"
         labels[self.test_idx] = "test"
         labels[self.stability_idx] = "stability"
+        labels[self.excluded_stability_idx] = "stability_excluded"
         return pd.Series(labels, name="split")
 
     def summary(self) -> dict[str, Any]:
@@ -873,6 +884,7 @@ class PinnedSplit:
                 "n_val": int(len(self.val_idx)),
                 "n_test": int(len(self.test_idx)),
                 "n_stability": int(len(self.stability_idx)),
+                "n_stability_excluded": int(len(self.excluded_stability_idx)),
             }
         )
         return data
@@ -959,6 +971,7 @@ def make_pinned_splits(
     player_col: str = "player_id",
     tier_col: str | None = "tier_label",
     write_pinned: bool = True,
+    refresh_stability_pin: bool = False,
 ) -> PinnedSplit:
     """Build train/val/test/stability split using a frozen Pinned Eval Set.
 
@@ -969,8 +982,15 @@ def make_pinned_splits(
       with >= ``stability_min_matches`` (20) games exist; if not ready, an
       empty list is stored and filled on a later snapshot WITHOUT touching the
       already frozen test/val ids.
-    * Every other match goes to train; optional ``max_train_matches`` selects
-      a tier-stratified train subset for scaling-curve steps.
+    * ``refresh_stability_pin=True`` recomputes **only** the
+      ``stability_match_ids`` block from the current snapshot (all stability-
+      cohort players with >= min matches, minus test/val); frozen test/val ids
+      are never modified.
+    * Every non-pinned match that is not part of the stability cohort goes to
+      train.  All stability-cohort matches (including unpinned matches of
+      players with < min matches) are excluded from train.  Optional
+      ``max_train_matches`` selects a tier-stratified train subset for
+      scaling-curve steps.
     """
     if not isinstance(df, pd.DataFrame) or df.empty:
         raise ValueError("Cannot make pinned splits on an empty DataFrame")
@@ -1009,6 +1029,7 @@ def make_pinned_splits(
     pinned_created = False
     pinned_updated = False
     stability_filled_now = False
+    stability_refreshed_now = False
 
     if pinned is None:
         required = test_matches + val_matches + min_train_matches
@@ -1073,6 +1094,25 @@ def make_pinned_splits(
             pinned["updated_at"] = _utc_now_iso()
             pinned_updated = True
 
+        # Explicit refresh of ONLY the stability block (test/val stay frozen).
+        if refresh_stability_pin:
+            if stab_info["ready"]:
+                refreshed = sorted(
+                    set(stab_info["match_ids"]) - set(test_ids) - set(val_ids)
+                )
+            else:
+                refreshed = []
+            if refreshed != stability_ids:
+                stability_ids = refreshed
+                now = _utc_now_iso()
+                pinned["stability_match_ids"] = stability_ids
+                pinned["stability_refreshed_at"] = now
+                if stability_ids:
+                    pinned.setdefault("stability_filled_at", now)
+                pinned["updated_at"] = now
+                pinned_updated = True
+                stability_refreshed_now = True
+
         all_frozen = set(test_ids) | set(val_ids) | set(stability_ids)
         missing = sorted(all_frozen - all_match_ids)
         if missing:
@@ -1083,7 +1123,7 @@ def make_pinned_splits(
             )
 
         # One-time fill of the stability exam on a later snapshot.
-        if not stability_ids and stab_info["ready"]:
+        if not stability_ids and stab_info["ready"] and not refresh_stability_pin:
             fill = sorted(
                 set(stab_info["match_ids"]) - set(test_ids) - set(val_ids)
             )
@@ -1109,7 +1149,11 @@ def make_pinned_splits(
     val_mask = match_series.isin(val_set).to_numpy()
     stability_mask = match_series.isin(stability_set).to_numpy()
     eval_mask = test_mask | val_mask | stability_mask
-    train_available_mask = ~eval_mask
+    # Isolation of the ENTIRE stability cohort: not just pinned >=min_matches
+    # players, but also matches of stability players with fewer games.
+    stability_cohort_mask = match_series.isin(stability_all_matches).to_numpy()
+    train_available_mask = (~eval_mask) & (~stability_cohort_mask)
+    excluded_stability_mask = stability_cohort_mask & (~eval_mask)
     available_train_ids = sorted(match_series[train_available_mask].unique().tolist())
 
     if max_train_matches is None:
@@ -1139,6 +1183,7 @@ def make_pinned_splits(
     val_idx = np.flatnonzero(val_mask)
     test_idx = np.flatnonzero(test_mask)
     stability_idx = np.flatnonzero(stability_mask)
+    excluded_stability_idx = np.flatnonzero(excluded_stability_mask)
 
     # Count players actually evaluable in the pinned stability set.
     n_stability_players = 0
@@ -1166,6 +1211,11 @@ def make_pinned_splits(
         "pinned_created": bool(pinned_created),
         "pinned_updated": bool(pinned_updated),
         "stability_filled_now": bool(stability_filled_now),
+        "stability_refreshed_now": bool(stability_refreshed_now),
+        "stability_cohort_matches_total": int(len(stability_all_matches)),
+        "n_excluded_stability_matches": int(
+            len(set(match_series[excluded_stability_mask].unique()))
+        ),
         "n_train_matches": int(match_series[train_mask].nunique()),
         "n_val_matches": int(len(val_set)),
         "n_test_matches": int(len(test_set)),
@@ -1175,6 +1225,7 @@ def make_pinned_splits(
         "n_val_rows": int(len(val_idx)),
         "n_test_rows": int(len(test_idx)),
         "n_stability_rows": int(len(stability_idx)),
+        "n_stability_excluded_rows": int(len(excluded_stability_idx)),
         "tier_col": tier_col,
         "targets": {
             "test_matches": int(test_matches),
@@ -1189,6 +1240,7 @@ def make_pinned_splits(
         test_idx=np.sort(test_idx.astype(int)),
         stability_idx=np.sort(stability_idx.astype(int)),
         meta=meta,
+        excluded_stability_idx=np.sort(excluded_stability_idx.astype(int)),
     )
     return split
 
@@ -1255,6 +1307,9 @@ def assert_pinned_disjoint(
             "val": np.asarray(split.val_idx, dtype=int),
             "test": np.asarray(split.test_idx, dtype=int),
             "stability": np.asarray(split.stability_idx, dtype=int),
+            "excluded_stability": np.asarray(
+                getattr(split, "excluded_stability_idx", []), dtype=int
+            ),
         }
         meta = split.meta
     else:
@@ -1263,6 +1318,9 @@ def assert_pinned_disjoint(
             "val": np.asarray(split.get("val_idx", []), dtype=int),
             "test": np.asarray(split.get("test_idx", []), dtype=int),
             "stability": np.asarray(split.get("stability_idx", []), dtype=int),
+            "excluded_stability": np.asarray(
+                split.get("excluded_stability_idx", []), dtype=int
+            ),
         }
         meta = dict(split.get("meta", {})) if isinstance(split, Mapping) else {}
     for name in ("val", "test"):
@@ -1277,7 +1335,7 @@ def assert_pinned_disjoint(
         for name, idx in arrays.items()
         if idx.size
     }
-    names = ["train", "val", "test", "stability"]
+    names = ["train", "val", "test", "stability", "excluded_stability"]
     for i in range(len(names)):
         for j in range(i + 1, len(names)):
             left, right = names[i], names[j]
@@ -1303,10 +1361,12 @@ def assert_pinned_disjoint(
         "n_val_groups": len(group_sets.get("val", set())),
         "n_test_groups": len(group_sets.get("test", set())),
         "n_stability_groups": len(group_sets.get("stability", set())),
+        "n_excluded_stability_groups": len(group_sets.get("excluded_stability", set())),
         "n_train_rows": int(arrays["train"].size),
         "n_val_rows": int(arrays["val"].size),
         "n_test_rows": int(arrays["test"].size),
         "n_stability_rows": int(arrays["stability"].size),
+        "n_excluded_stability_rows": int(arrays["excluded_stability"].size),
     }
 
 
@@ -1326,6 +1386,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--val-matches", type=int, default=DEFAULT_VAL_MATCHES)
     parser.add_argument("--min-train-matches", type=int, default=DEFAULT_MIN_TRAIN_MATCHES)
     parser.add_argument("--train-matches", type=int, default=None)
+    parser.add_argument(
+        "--refresh-stability-pin",
+        action="store_true",
+        help=(
+            "Recompute ONLY stability_match_ids from the current snapshot "
+            "(all stability-cohort players with >= stability_min_matches, "
+            "minus frozen test/val). test/val IDs are never changed."
+        ),
+    )
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
 
@@ -1338,6 +1407,7 @@ def main(argv: list[str] | None = None) -> int:
         val_matches=args.val_matches,
         min_train_matches=args.min_train_matches,
         max_train_matches=args.train_matches,
+        refresh_stability_pin=args.refresh_stability_pin,
     )
     info = assert_pinned_disjoint(split, df)
     if not args.quiet:

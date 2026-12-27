@@ -30,6 +30,7 @@ Validation Harness на 5 групп метрик, воспроизводимы�
 - [Пайплайн](#пайплайн)
 - [5 групп метрик](#5-групп-метрик)
 - [Результаты Stage 1 на реальных данных](#результаты-stage-1-на-реальных-данных)
+- [Stage 2 / 2.5 на полном 20k-снапшоте](#stage-2--25-на-полном-20k-снапшоте)
 - [Синтетическое демо (SYNTHETIC DEMO)](#синтетическое-демо-synthetic-demo)
 - [Графики](#графики)
 - [How to run](#how-to-run)
@@ -111,7 +112,7 @@ flowchart LR
 | 1 | **Win / калибровка** (test) | `win_roc_auc`, `win_logloss`, `win_brier` | Насколько `win_prob` предсказывает победу и откалибрована. Для CPI вероятность получается Platt-калибровкой, обученной только на train. |
 | 2 | **Rank Discrimination** (test) | `rank_spearman`, `adjacent_tier_auc` | Spearman среднего скора игрока с рангом `Iron=1 … Challenger=10` и средний попарный ROC-AUC для соседних тиров. |
 | 3 | **Split-Half Stability** | `split_half_r`, `split_half_spearman` | Корреляция средних скоров игрока на чётных и нечётных по хронологии играх когорты `stability`. |
-| 4 | **Teammate Independence** | `teammate_corr` | Корреляция скора игрока со средним скором его тиммейтов. Чем ближе к 0, тем меньше скор «подсматривает» за команду. |
+| 4 | **Teammate Independence** | `teammate_corr`, `within_tier_teammate_corr` | Корреляция скора игрока со средним скором его тиммейтов (без самого игрока). `within_tier_teammate_corr` дополнительно вычитает средний скор по `tier_label` (убирает общий тир матча) и показывает истинную независимость от силы команды в конкретном матче. В `details` также пишется `player_rank_spearman` — Spearman среднего скора игрока за stability-игры (`>=20`) с его `tier_numeric`. |
 | 5 | **Teacher Fidelity** (Student) | `teacher_fidelity_r2`, `teacher_fidelity_spearman` | Насколько Student воспроизводит `teacher_score`. Для не-Student моделей — `—`. |
 
 Дополнительно фиксируются `timestamp`, `run_id`, `experiment_name`,
@@ -120,10 +121,13 @@ flowchart LR
 
 **Строгий сплит.** `GroupShuffleSplit` по `match_id` выделяет test, затем
 `StratifiedGroupKFold` по `match_id` делит оставшиеся матчи на train/val; все
-10 строк одного матча всегда находятся в одном сплите. Для Stage 1
-используется замороженный `configs/pinned_eval_ids.json`: **test 1000 матчей /
-10 000 строк, val 500 / 5 000, train 3182 / 31 820, stability 848 матчей /
-34 игрока**.
+10 строк одного матча всегда находятся в одном сплите. Замороженный
+`configs/pinned_eval_ids.json` на 20k-снапшоте: **test 1 000 матчей / 10 000
+строк и val 500 / 5 000 не менялись с Stage 1**; `stability_match_ids`
+обновлены до **3 408 матчей / 151 игрока** (`>=20` игр, когорта `stability`);
+все 4 000 матчей когорты `stability` изолированы от train (включая 592 матча
+игроков с `<20` играми), поэтому **train = 14 497 строго `stratified` матчей /
+144 970 строк** (`0` строк с неизвестной ролью).
 
 **Анти-лизинг.** `src/features.py` автоматически отбрасывает `win` и его
 производные, `lp_*`, `cpi*`, `teacher_*`, идентификаторы, `tier`/`player_rank`,
@@ -173,15 +177,78 @@ flowchart LR
   `split_half_r`. Модель, которая улучшает только `win_roc_auc`, не считается
   прогрессом.
 
-**Scaling study** (`snap_4_2k`, 500 / 1 000 / 3 182 train-матча; LogReg,
-LightGBM и CPI-reference) показывает, что простое увеличение train-выборки
-почти не улучшает стабильность и независимость от тиммейтов. Полная таблица —
-[`reports/scaling_snap_4_2k.csv`](reports/scaling_snap_4_2k.csv), график —
-[`reports/figures/scaling_curves.png`](reports/figures/scaling_curves.png).
+**Scaling study** (исторический `snap_4_2k`: 500 / 1 000 / 3 182 train-матча)
+показывает, что простое увеличение train-выборки почти не улучшает
+стабильность и независимость от тиммейтов. Полная таблица —
+[`reports/scaling_snap_4_2k.csv`](reports/scaling_snap_4_2k.csv); актуальный
+прогон на 20k — [`reports/scaling_snap_20k.csv`](reports/scaling_snap_20k.csv)
+и график [`reports/figures/scaling_curves.png`](reports/figures/scaling_curves.png).
 
-**Известное ограничение снимка.** В `reports/validation_report.json` зафиксирован
-`ok = false` из-за 3 матчей с ролью `UNKNOWN` (24 null role-slot в
-`match_10p`); это честно отражено в Stage 1 отчёте и не скрывается.
+**Известное ограничение снимка 5.5k.** В `reports/validation_report.json`
+зафиксирован `ok = false` из-за 3 матчей с ролью `UNKNOWN` (24 null role-slot
+в `match_10p`); на 20k-снапшоте invalid-role матчи отфильтрованы
+(`invalid_role_matches_filtered = 3`), роли в `player_match.parquet` все
+валидны.
+
+---
+
+## Stage 2 / 2.5 на полном 20k-снапшоте
+
+**Снимок:** 27.12.2026, `euw1`, **19 997 матчей / 199 970 строк** (10 игроков
+на матч; `stratified` 15 997 матчей / 159 970 строк, `stability` 4 000 / 40 000;
+10 тиров; 0 UNKNOWN-ролей). Полный отчёт:
+[`docs/STAGE2_5_20K_REPORT.md`](docs/STAGE2_5_20K_REPORT.md).
+Сводка: [`reports/stage2_5_summary.json`](reports/stage2_5_summary.json).
+
+**Что сделано в Stage 2.5:**
+
+- `configs/pinned_eval_ids.json`: test/val не тронуты; `stability` расширен
+  до 151 игрока / 3 408 матчей; вся когорта `stability` изолирована от train.
+- Убраны скрытые утечки `has_team_bounties` / missing-indicator
+  `team_bounties_presence_pct` (нейтральная импутация `50.0`); добавлен
+  ранний чистый режим `clean_individual_early` (без `turret_dpm` и итоговых
+  `bounties_*`) и 19 новых очищенных early/process-признаков;
+  `my_lane_support_balance_15_pct` включён в конфаундеры `OOFResidualizer`.
+- `src/evaluator.py`: новая метрика `within_tier_teammate_corr` и
+  `player_rank_spearman` в `details` (старый `teammate_corr` сохранён).
+- Установлены и использованы `interpret` (EBM) и `shap` (TreeSHAP для Impact и
+  Skill голов), повторён Double ML аудит на 144 970 строках.
+- Выполнен полный Data Scaling Study на 20k.
+
+| Модель (test = 1 000 матчей / 10 000 строк) | Win ROC-AUC | LogLoss | Brier | Rank ρ | Adj-Tier AUC | Split-Half r | Split-Half ρ | Teammate corr | Within-tier mate corr |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Benchmark #0 CPI (20k) | 0.7698 | 0.5742 | 0.1954 | 0.1476 | 0.5157 | 0.5714 | 0.5636 | 0.3650 | 0.3419 |
+| Stage 1 leaky LogReg (20k) | 0.9900 | 0.1280 | 0.0378 | 0.0493 | 0.5062 | 0.1729 | 0.2120 | 0.9616 | 0.9615 |
+| Stage 1 leaky LightGBM (20k) | 0.9904 | 0.1312 | 0.0392 | 0.0230 | 0.5031 | 0.1364 | 0.1903 | 0.9732 | 0.9732 |
+| 2A clean LogReg | 0.9363 | 0.3225 | 0.0980 | -0.0059 | 0.5002 | 0.1244 | 0.1577 | 0.8377 | 0.8377 |
+| 2A clean LightGBM | 0.9547 | 0.2752 | 0.0852 | 0.0005 | 0.5007 | 0.1049 | 0.1363 | 0.8859 | 0.8859 |
+| 2A early-clean LogReg | 0.9315 | 0.3343 | 0.1025 | -0.0098 | 0.5000 | 0.1163 | 0.1395 | 0.8172 | 0.8171 |
+| 2A early-clean LightGBM | 0.9446 | 0.3029 | 0.0947 | -0.0039 | 0.5003 | 0.1191 | 0.1426 | 0.8393 | 0.8393 |
+| EBM (early-clean) | 0.9388 | 0.3165 | 0.0987 | -0.0093 | 0.5001 | 0.0770 | 0.1172 | 0.8272 | 0.8272 |
+| 2B Residual xG (early-clean) | 0.9048 | 0.3906 | 0.1244 | 0.0218 | 0.5032 | 0.1575 | 0.1838 | 0.7629 | 0.7625 |
+| **2C Dual-Head Skill+Impact** | 0.7866 | 0.5582 | 0.1887 | **0.5114** | **0.5601** | **0.8984** | **0.8947** | 0.7351 | 0.6036 |
+
+- **Skill Head** — ключевой результат по честности ранжирования:
+  `within_tier_teammate_corr` падает с **0.7026 (raw) до 0.1276 (< 0.25)**
+  после вычитания среднего по тиру; `player_rank_spearman` на stability
+  (151 игрок) = 0.0736 у Dual-Head.
+- **2C alpha** выбран Парето-критерием на val: среди `alpha ∈
+  {0.2..0.7}` с `val_win_roc_auc >= 0.78` максимум `val_rank_spearman`
+  (tie-break min `|within_tier_teammate_corr|`) → **alpha_impact = 0.50**
+  (val AUC 0.8013, rank ρ 0.5110). У win-предиктивного Impact/Dual-Head
+  within-tier корреляция остаётся 0.6036, потому что исход матча общий для
+  всех 5 тиммейтов (осознанный компромисс, см. отчёт).
+- **EBM / TreeSHAP / Double ML:** EBM classifier Win AUC 0.9388; EBM skill
+  regressor corr with tier 0.7157; TreeSHAP топ Impact — `resid_plates_diff`,
+  `deaths_before_obj_per_30m`, `dead_time_pct`; топ Skill — `cspm`,
+  `wards_cleared_per_m`, `max_cs_adv_lane_opp`; новый
+  `hoarding_1400g_minutes_pct` в DML даёт **+5.48 п.п.** (тот же знак, что
+  старый `gold_unspent_at_death_avg` +7.70 п.п.), а
+  `my_lane_support_balance_15_pct` незначим (+0.08 п.п., CI пересекает 0).
+- **Scaling 20k** (500 / 1 000 / 2 500 / 5 000 / 10 000 / 14 000 / 14 497):
+  leaky baseline AUC 0.985→0.990 с `teammate_corr` 0.95–0.97; ранний чистый
+  LightGBM 0.933→0.945, Split-Half r 0.171→0.099 — scaling win-моделей
+  насыщается и не лечит командную зависимость.
 
 ---
 
@@ -225,9 +292,15 @@ LightGBM и CPI-reference) показывает, что простое увел�
 
 ![Топ-20 признаков LightGBM](reports/figures/01_baseline_logreg_lgbm/baseline_lightgbm_top20_features.png)
 
-Scaling-кривые (`snap_4_2k`):
+Scaling-кривые (`snap_20k`, 2×3 панели: Win AUC, Adj-Tier AUC, Rank ρ,
+Split-Half r, teammate corr, within-tier teammate corr; Stage 1 baseline vs
+Stage 2.5 early-clean + CPI reference):
 
 ![Scaling curves](reports/figures/scaling_curves.png)
+
+Stage 2.5 сравнение моделей на 20k:
+
+![Stage 2.5 comparison](reports/figures/02b_stage2_5_20k_and_ebm/leaderboard_comparison_stage2_5.png)
 
 Все графики лежат в [`reports/figures/`](reports/figures/), а полный список
 для каждого запуска — в `reports/figures/<experiment>/` и
@@ -258,12 +331,21 @@ python run_baseline.py --heuristic-only
 # На реальном player_match.parquet
 python run_baseline.py --data path/to/player_match.parquet
 
-# Scaling study (по умолчанию шаги 500, 1000, 2500, ... если хватает train)
-python run_scaling_study.py
+# Stage 2.5 (обновить только stability-блок pinned exam, test/val не меняются)
+python -m src.splits --data path/to/player_match.parquet --refresh-stability-pin
+
+# Stage 2.5 на 20k: clean/early-clean, residual xG, Dual-Head, EBM, TreeSHAP, Double ML
+python 02b_stage2_5_20k_and_ebm.py --data path/to/player_match.parquet
+
+# Scaling study (20k: baseline + Stage 2.5 early-clean + CPI reference)
+python run_scaling_study.py --data path/to/player_match.parquet --dataset-tag snap_20k --steps 500 1000 2500 5000 10000 14000
 
 # Тесты
 python -m pytest tests -q
 ```
+
+Для EBM и TreeSHAP установите `interpret` и `shap` (уже в `requirements.txt`);
+скрипт Stage 2.5 корректно пропускает EBM, если `interpret` отсутствует.
 
 После запуска `run_baseline.py` обновляются/создаются:
 
@@ -324,7 +406,9 @@ lol-ml-cpi-analyzer/
 │   ├── snapshot_meta.json             # агрегированные метаданные снимка
 │   └── README.md                      # какие файлы можно коммитить
 ├── docs/
-│   ├── STAGE1_REAL_BASELINE_REPORT.md # полный отчёт Stage 1
+│   ├── STAGE1_REAL_BASELINE_REPORT.md # полный отчёт Stage 1 (5.5k)
+│   ├── STAGE2_CLEAN_SKILL_REPORT.md   # отчёт Stage 2 (5.5k)
+│   ├── STAGE2_5_20K_REPORT.md         # полный отчёт Stage 2.5 (20k, EBM/TreeSHAP/DML/scaling)
 │   ├── EXPERIMENT_PLAN.md             # Stage 1 → Stage 4 с критериями выхода
 │   ├── EXPERIMENTS_LOG.md             # журнал запусков
 │   ├── ANTI_LEAKAGE_RULES.md          # group split и запрещённые признаки
@@ -335,7 +419,10 @@ lol-ml-cpi-analyzer/
 │   └── README.md
 ├── reports/
 │   ├── leaderboard.csv                # единый лидерборд
-│   ├── scaling_snap_4_2k.csv          # scaling study
+│   ├── scaling_snap_4_2k.csv          # исторический scaling study (5.5k)
+│   ├── scaling_snap_20k.csv           # scaling study (20k, baseline + Stage 2.5)
+│   ├── stage2_5_summary.json          # сводка Stage 2.5
+│   ├── stage2_5_causal_effects.csv    # Double ML аудит (20k)
 │   ├── validation_report.json         # проверка целостности снимка
 │   └── figures/                       # PNG-графики
 ├── src/
@@ -350,8 +437,10 @@ lol-ml-cpi-analyzer/
 │   ├── config.py / common.py          # YAML-конфиги, пути, утилиты
 ├── tests/                             # pytest: splits, evaluator, features, tracker, plots, CPI parity
 ├── run_baseline.py                    # one-command baseline: CPI + LogReg/LightGBM + отчёты
-├── run_scaling_study.py               # scaling study
+├── run_scaling_study.py               # scaling study (baseline + Stage 2.5)
 ├── 01_baseline_logreg_lgbm.py         # чистый скрипт эксперимента 01
+├── 02_stage2_clean_and_skill.py       # Stage 2 на 5.5k
+├── 02b_stage2_5_20k_and_ebm.py        # Stage 2.5 на 20k: EBM/TreeSHAP/early-clean/DML
 ├── requirements.txt
 └── LICENSE
 ```
@@ -367,10 +456,13 @@ lol-ml-cpi-analyzer/
   CPI Benchmark #0, LogReg и LightGBM на Pinned Eval Set, строгий сплит по
   `match_id`, анти-лизинг, 5 групп метрик, единый лидерборд, графики,
   scaling study и первый содержательный sanity check на 5 530 реальных матчах.
-- [ ] **Stage 2 — Tabular, explainable и causal-модели.**
-  TabPFN, EBM (ExplainableBoostingClassifier), EconML, xG-резидуалы и
-  причинные/контекстные признаки раннего темпа матча; цель — снизить
-  `teammate_corr` и поднять `split_half_r` без потери качества ранжирования.
+- [x] **Stage 2 / 2.5 — Tabular, explainable и causal-модели (сделан).**
+  Clean/early-clean признаки, residual-xG (`OOFResidualizer`), Dual-Head
+  Skill+Impact (Парето-подбор alpha на val), EBM (`interpret`), TreeSHAP
+  (`shap`), ручной Double ML аудит и полный Data Scaling Study на 20k;
+  метрики `within_tier_teammate_corr` и `player_rank_spearman` в harness.
+  Отчёты: [`docs/STAGE2_CLEAN_SKILL_REPORT.md`](docs/STAGE2_CLEAN_SKILL_REPORT.md)
+  и [`docs/STAGE2_5_20K_REPORT.md`](docs/STAGE2_5_20K_REPORT.md).
 - [ ] **Stage 3 — Sequence / Timeline / Graph.**
   Deep-VAEP, Set-Transformer и GATv2 на таймлайнах и взаимодействиях игроков;
   Eval Bar вероятности победы по минутам и Student-дистилляция с метриками
@@ -395,7 +487,9 @@ lol-ml-cpi-analyzer/
 
 ## Документация
 
-- [`docs/STAGE1_REAL_BASELINE_REPORT.md`](docs/STAGE1_REAL_BASELINE_REPORT.md) — реальный Stage 1: снимок, сплиты, метрики, scaling study, ограничения.
+- [`docs/STAGE1_REAL_BASELINE_REPORT.md`](docs/STAGE1_REAL_BASELINE_REPORT.md) — реальный Stage 1 (5.5k): снимок, сплиты, метрики, scaling study, ограничения.
+- [`docs/STAGE2_CLEAN_SKILL_REPORT.md`](docs/STAGE2_CLEAN_SKILL_REPORT.md) — Stage 2 на 5.5k: clean features, residual xG, Dual-Head, Double ML.
+- [`docs/STAGE2_5_20K_REPORT.md`](docs/STAGE2_5_20K_REPORT.md) — Stage 2.5 на 20k: 151 stability-игрок, early-clean, EBM, TreeSHAP, Double ML, scaling.
 - [`docs/EXPERIMENT_PLAN.md`](docs/EXPERIMENT_PLAN.md) — план Stage 1 → Stage 4 и критерии выхода.
 - [`docs/EXPERIMENTS_LOG.md`](docs/EXPERIMENTS_LOG.md) — журнал всех запусков (включая исторические `SYNTHETIC DEMO`).
 - [`docs/ANTI_LEAKAGE_RULES.md`](docs/ANTI_LEAKAGE_RULES.md) — почему split по `match_id` и какие признаки запрещены.

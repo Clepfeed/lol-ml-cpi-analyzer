@@ -313,6 +313,7 @@ LEAKY_REGEXES: tuple[re.Pattern[str], ...] = (
 TEAM_AND_OUTCOME_PROXIES: frozenset[str] = frozenset(
     {
         # Team sums / diffs / shares
+        "has_team_bounties",
         "team_bounties_total",
         "team_kill_bounties_total",
         "teammates_bounties_total",
@@ -384,6 +385,42 @@ TEAM_AND_OUTCOME_PROXY_REGEXES: tuple[re.Pattern[str], ...] = (
     re.compile(r"^(top|jungle|mid|bottom|support)_gold_diff_at_15$"),
 )
 
+# Stage 2.5 early-clean regime: late / result-contaminated features removed so
+# that within-tier teammate correlation measures true team dependence rather
+# than late-game snowball / bounty artefacts.
+EARLY_CLEAN_EXCLUDE: frozenset[str] = frozenset(
+    {
+        "turret_dpm",
+        "bounties_given",
+        "bounties_collected",
+        "team_bounties_presence_pct",
+    }
+)
+
+# New Stage 2.5 clean features derived from the 20k extract (all 0-15m or
+# process metrics; no team sums / end-of-game raw totals).
+STAGE25_EARLY_NUMERIC: tuple[str, ...] = (
+    "my_lane_support_balance_15_pct",
+    "sup_roam_presence_15_pct",
+    "jg_lane_pressure_15_pct",
+    "ally_jg_my_lane_presence_15_pct",
+    "enemy_jg_my_lane_presence_15_pct",
+    "ally_sup_my_lane_presence_15_pct",
+    "enemy_sup_my_lane_presence_15_pct",
+    "lane_minions_first_10m",
+    "jungle_cs_first_10m",
+    "max_cs_adv_lane_opp",
+    "effective_heal_and_shielding",
+    "save_ally_from_death",
+    "control_ward_river_enemy_half_pct",
+    "dodge_skillshots_small_window",
+    "land_skillshots_early",
+    "hoarding_1400g_minutes_pct",
+    "dead_time_pct",
+    "first_dragon_presence",
+    "first_voidgrubs_presence",
+)
+
 CLEAN_INDIVIDUAL_NUMERIC: tuple[str, ...] = (
     # Efficiency and pace (per-minute / ratios)
     "cspm",
@@ -408,7 +445,6 @@ CLEAN_INDIVIDUAL_NUMERIC: tuple[str, ...] = (
     "bounties_given",
     "bounties_collected",
     "team_bounties_presence_pct",
-    "has_team_bounties",
     "deaths_by_enemy_jungler_at_15",
     # Early individual laning (0-15m)
     "gold_diff_at_15",
@@ -422,13 +458,25 @@ CLEAN_INDIVIDUAL_NUMERIC: tuple[str, ...] = (
     "level_6_seconds",
     "item_1_time_diff_vs_opp_sec",
     "plates_diff",
+    # Stage 2.5 early lane / process / tick features
+    *STAGE25_EARLY_NUMERIC,
 )
 
+CLEAN_INDIVIDUAL_EARLY_NUMERIC: tuple[str, ...] = tuple(
+    c for c in CLEAN_INDIVIDUAL_NUMERIC if c not in EARLY_CLEAN_EXCLUDE
+)
 CLEAN_INDIVIDUAL_CATEGORICAL: tuple[str, ...] = ("position",)
 CLEAN_INDIVIDUAL_FEATURES: tuple[str, ...] = (
     *CLEAN_INDIVIDUAL_NUMERIC,
     *CLEAN_INDIVIDUAL_CATEGORICAL,
 )
+CLEAN_INDIVIDUAL_EARLY_FEATURES: tuple[str, ...] = (
+    *CLEAN_INDIVIDUAL_EARLY_NUMERIC,
+    *CLEAN_INDIVIDUAL_CATEGORICAL,
+)
+# Friendly aliases for the early-clean regime.
+EARLY_CLEAN_NUMERIC = CLEAN_INDIVIDUAL_EARLY_NUMERIC
+EARLY_CLEAN_FEATURES = CLEAN_INDIVIDUAL_EARLY_FEATURES
 
 # Execution-skill head: absolute execution metrics only (never tier labels,
 # team totals or outcome proxies).  position is the only categorical feature.
@@ -446,7 +494,20 @@ SKILL_HEAD_NUMERIC: tuple[str, ...] = (
     "gold_unspent_at_death_avg",
     "dpm",
     "dgr",
-    "team_bounties_presence_pct",
+    "lane_minions_first_10m",
+    "jungle_cs_first_10m",
+    "max_cs_adv_lane_opp",
+    "effective_heal_and_shielding",
+    "save_ally_from_death",
+    "control_ward_river_enemy_half_pct",
+    "dodge_skillshots_small_window",
+    "land_skillshots_early",
+    "hoarding_1400g_minutes_pct",
+    "dead_time_pct",
+    "first_dragon_presence",
+    "first_voidgrubs_presence",
+    "sup_roam_presence_15_pct",
+    "jg_lane_pressure_15_pct",
 )
 SKILL_HEAD_CATEGORICAL: tuple[str, ...] = ("position",)
 SKILL_HEAD_FEATURES: tuple[str, ...] = (
@@ -548,12 +609,81 @@ def add_clean_individual_features(df: pd.DataFrame) -> pd.DataFrame:
     gold_unspent = gold_unspent.mask((deaths == 0) & gold_unspent.isna(), 0.0)
 
     presence = _clean_numeric_column(out, "team_bounties_presence_pct")
-    has_team_bounties = presence.notna().astype("float64")
+    # Stage 2.5 leak fix: neutral 50.0 imputation instead of a missing-indicator
+    # / has_team_bounties flag (which encoded winning/losing team state).
+    presence_filled = presence.fillna(50.0)
+    team_bounties_present_raw = presence.notna().astype("float64")
 
     plates_diff = (
         _clean_numeric_column(out, "turret_plates_taken")
         - _clean_numeric_column(out, "opp_turret_plates_taken")
     ).astype("float64")
+
+    # --- Role masks for the Stage 2.5 early lane / process features --------
+    if "position" in out.columns:
+        pos_raw = out["position"]
+    elif "role" in out.columns:
+        pos_raw = out["role"]
+    else:
+        pos_raw = pd.Series("__MISSING__", index=out.index, dtype="object")
+    pos_upper = (
+        pd.Series(pos_raw, index=out.index)
+        .astype("string")
+        .str.strip()
+        .str.upper()
+        .fillna("__MISSING__")
+    )
+    is_liner = pos_upper.isin(["TOP", "MID", "BOTTOM"])
+    is_jungle = pos_upper.eq("JUNGLE")
+    is_support = pos_upper.eq("SUPPORT")
+
+    def _role_scoped(column: str, mask: pd.Series) -> pd.Series:
+        raw = _clean_numeric_column(out, column)
+        return raw.where(mask, 0.0).fillna(0.0).astype("float64")
+
+    def _binary_float(column: str) -> pd.Series:
+        if column not in out.columns:
+            return pd.Series(np.nan, index=out.index, dtype="float64")
+        series = out[column]
+        if pd.api.types.is_bool_dtype(series):
+            return series.astype("float64")
+        non_null = series.dropna()
+        if len(non_null) and non_null.map(
+            lambda v: isinstance(v, (bool, np.bool_))
+        ).all():
+            return series.map(
+                {True: 1.0, False: 0.0}
+            ).astype("float64")
+        numeric = pd.to_numeric(series, errors="coerce")
+        if numeric.notna().any():
+            return numeric.astype("float64")
+        text = series.astype("string").str.strip().str.lower()
+        return text.map(
+            {"true": 1.0, "1": 1.0, "yes": 1.0, "false": 0.0, "0": 0.0, "no": 0.0}
+        ).astype("float64")
+
+    # Keep raw totals for per-minute / per-30m normalisation so the transform
+    # is idempotent if add_clean_individual_features is called twice.
+    if "_raw_effective_heal_and_shielding" in out.columns:
+        raw_heal = _clean_numeric_column(out, "_raw_effective_heal_and_shielding")
+    else:
+        raw_heal = _clean_numeric_column(out, "effective_heal_and_shielding")
+        out["_raw_effective_heal_and_shielding"] = raw_heal
+    if "_raw_save_ally_from_death" in out.columns:
+        raw_save = _clean_numeric_column(out, "_raw_save_ally_from_death")
+    else:
+        raw_save = _clean_numeric_column(out, "save_ally_from_death")
+        out["_raw_save_ally_from_death"] = raw_save
+
+    my_lane_support_balance = _role_scoped(
+        "my_lane_support_balance_15_pct", is_liner
+    )
+    ally_jg_lane = _role_scoped("ally_jg_my_lane_presence_15_pct", is_liner)
+    enemy_jg_lane = _role_scoped("enemy_jg_my_lane_presence_15_pct", is_liner)
+    ally_sup_lane = _role_scoped("ally_sup_my_lane_presence_15_pct", is_liner)
+    enemy_sup_lane = _role_scoped("enemy_sup_my_lane_presence_15_pct", is_liner)
+    sup_roam = _role_scoped("sup_roam_presence_15_pct", is_support)
+    jg_pressure = _role_scoped("jg_lane_pressure_15_pct", is_jungle)
 
     derived = {
         "cspm": cspm,
@@ -578,8 +708,8 @@ def add_clean_individual_features(df: pd.DataFrame) -> pd.DataFrame:
         "gold_unspent_at_death_avg": gold_unspent,
         "bounties_given": _clean_numeric_column(out, "bounties_given"),
         "bounties_collected": _clean_numeric_column(out, "bounties_collected"),
-        "team_bounties_presence_pct": presence,
-        "has_team_bounties": has_team_bounties,
+        "team_bounties_presence_pct": presence_filled,
+        "_team_bounties_present": team_bounties_present_raw,
         "deaths_by_enemy_jungler_at_15": _clean_numeric_column(
             out, "deaths_by_enemy_jungler_at_15"
         ),
@@ -598,6 +728,36 @@ def add_clean_individual_features(df: pd.DataFrame) -> pd.DataFrame:
             out, "item_1_time_diff_vs_opp_sec"
         ),
         "plates_diff": plates_diff,
+        # Stage 2.5 early lane / process / tick features.
+        "my_lane_support_balance_15_pct": my_lane_support_balance,
+        "sup_roam_presence_15_pct": sup_roam,
+        "jg_lane_pressure_15_pct": jg_pressure,
+        "ally_jg_my_lane_presence_15_pct": ally_jg_lane,
+        "enemy_jg_my_lane_presence_15_pct": enemy_jg_lane,
+        "ally_sup_my_lane_presence_15_pct": ally_sup_lane,
+        "enemy_sup_my_lane_presence_15_pct": enemy_sup_lane,
+        "lane_minions_first_10m": _clean_numeric_column(
+            out, "lane_minions_first_10m"
+        ),
+        "jungle_cs_first_10m": _clean_numeric_column(out, "jungle_cs_first_10m"),
+        "max_cs_adv_lane_opp": _clean_numeric_column(out, "max_cs_adv_lane_opp"),
+        "effective_heal_and_shielding": per_min(raw_heal),
+        "save_ally_from_death": per_30m(raw_save),
+        "control_ward_river_enemy_half_pct": _clean_numeric_column(
+            out, "control_ward_river_enemy_half_pct"
+        ),
+        "dodge_skillshots_small_window": _clean_numeric_column(
+            out, "dodge_skillshots_small_window"
+        ),
+        "land_skillshots_early": _clean_numeric_column(
+            out, "land_skillshots_early"
+        ),
+        "hoarding_1400g_minutes_pct": _clean_numeric_column(
+            out, "hoarding_1400g_minutes_pct"
+        ),
+        "dead_time_pct": _clean_numeric_column(out, "dead_time_pct"),
+        "first_dragon_presence": _binary_float("first_dragon_presence"),
+        "first_voidgrubs_presence": _binary_float("first_voidgrubs_presence"),
     }
     for name, values in derived.items():
         out[name] = values
@@ -689,20 +849,39 @@ def select_feature_columns(
     individual feature set from :data:`CLEAN_INDIVIDUAL_FEATURES` (derived by
     :func:`add_clean_individual_features`).  All team/outcome proxies,
     end-of-game raw totals, meta-leaks and tier columns are strictly forbidden.
+
+    ``feature_mode="clean_individual_early"`` is the Stage 2.5 early-clean
+    regime: same policy minus late/result proxies ``turret_dpm`` and
+    ``bounties_*`` (see :data:`EARLY_CLEAN_EXCLUDE`).
     """
     mode = str(feature_mode or "auto").strip().lower()
-    if mode not in {"auto", "clean_individual"}:
+    early_clean = mode in {"clean_individual_early", "early_clean", "clean_early"}
+    if mode not in {
+        "auto",
+        "clean_individual",
+        "clean_individual_early",
+        "early_clean",
+        "clean_early",
+    }:
         raise ValueError(
-            f"Unknown feature_mode '{feature_mode}'. Expected 'auto' or 'clean_individual'."
+            f"Unknown feature_mode '{feature_mode}'. Expected 'auto', "
+            "'clean_individual' or 'clean_individual_early'."
         )
     exclude = set(extra_exclude or ()) | {target_col}
 
-    if mode == "clean_individual":
+    if mode in {"clean_individual", "clean_individual_early", "early_clean", "clean_early"}:
         enriched = add_clean_individual_features(df)
         if feature_cols is not None:
             requested = list(feature_cols)
             assert_no_leaky_columns(requested)
             assert_no_team_or_outcome_proxies(requested)
+            if early_clean:
+                late_requested = [c for c in requested if c in EARLY_CLEAN_EXCLUDE]
+                if late_requested:
+                    raise LeakageError(
+                        "Late/result-proxy features are forbidden in early clean "
+                        "regime: " + ", ".join(late_requested)
+                    )
             cols: list[str] = []
             for column in requested:
                 if column not in enriched.columns:
@@ -710,7 +889,12 @@ def select_feature_columns(
                 if column not in cols:
                     cols.append(column)
         else:
-            cols = [c for c in CLEAN_INDIVIDUAL_NUMERIC if c not in exclude]
+            base_numeric = (
+                CLEAN_INDIVIDUAL_EARLY_NUMERIC
+                if early_clean
+                else CLEAN_INDIVIDUAL_NUMERIC
+            )
+            cols = [c for c in base_numeric if c not in exclude]
             if "position" not in exclude:
                 cols.append("position")
             if (

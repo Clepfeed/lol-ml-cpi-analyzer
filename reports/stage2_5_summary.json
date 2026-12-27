@@ -1,0 +1,1107 @@
+{
+  "timestamp": "2026-12-27T19:57:26Z",
+  "experiment_name": "02b_stage2_5_20k_and_ebm",
+  "pinned_eval_path": "configs/pinned_eval_ids.json",
+  "pinned_split_summary": {
+    "method": "pinned_eval_set",
+    "seed": 42,
+    "group_col": "match_id",
+    "pinned_path": "E:\\Code\\Portfolio\\lol-ml-cpi-analyzer\\configs\\pinned_eval_ids.json",
+    "stratified_matches": 15997,
+    "stability_ready": true,
+    "stability_players_available": 151,
+    "pinned_created": false,
+    "pinned_updated": false,
+    "stability_filled_now": false,
+    "stability_refreshed_now": false,
+    "stability_cohort_matches_total": 4000,
+    "n_excluded_stability_matches": 592,
+    "n_train_matches": 14497,
+    "n_val_matches": 500,
+    "n_test_matches": 1000,
+    "n_stability_matches": 3408,
+    "n_stability_players": 151,
+    "n_train_rows": 144970,
+    "n_val_rows": 5000,
+    "n_test_rows": 10000,
+    "n_stability_rows": 34080,
+    "n_stability_excluded_rows": 5920,
+    "tier_col": "tier_label",
+    "targets": {
+      "test_matches": 1000,
+      "val_matches": 500,
+      "min_train_matches": 300
+    },
+    "n_train_available_matches": 14497,
+    "max_train_matches": null,
+    "n_train_selected_matches": 14497,
+    "train_subsample_applied": false,
+    "train_subsample_skipped": false,
+    "train_subsample_reason": null,
+    "n_train": 144970,
+    "n_val": 5000,
+    "n_test": 10000,
+    "n_stability": 34080,
+    "n_stability_excluded": 5920
+  },
+  "disjoint_check": {
+    "n_train_groups": 14497,
+    "n_val_groups": 500,
+    "n_test_groups": 1000,
+    "n_stability_groups": 3408,
+    "n_excluded_stability_groups": 592,
+    "n_train_rows": 144970,
+    "n_val_rows": 5000,
+    "n_test_rows": 10000,
+    "n_stability_rows": 34080,
+    "n_excluded_stability_rows": 5920
+  },
+  "split_invariants": {
+    "train_cohorts": {
+      "general": 144970
+    },
+    "stability_cohort_train_overlap": 0,
+    "unknown_role_rows": 0,
+    "train_matches_all_stratified": true,
+    "all_stability_cohort_matches_total": 4000,
+    "excluded_unpinned_stability_matches": 592
+  },
+  "seed": 42,
+  "feature_regimes": {
+    "clean_numeric": [
+      "cspm",
+      "dpm",
+      "turret_dpm",
+      "dgr",
+      "vision_per_m",
+      "wards_placed_per_m",
+      "wards_cleared_per_m",
+      "control_wards_per_m",
+      "cc_per_m",
+      "mitigated_per_m",
+      "kill_participation_pct",
+      "deaths_per_30m",
+      "deaths_before_obj_per_30m",
+      "isolated_deaths_per_30m",
+      "solo_deaths_per_30m",
+      "never_died",
+      "first_death_sec_filled",
+      "gold_unspent_at_death_avg",
+      "bounties_given",
+      "bounties_collected",
+      "team_bounties_presence_pct",
+      "deaths_by_enemy_jungler_at_15",
+      "gold_diff_at_15",
+      "cs_diff_at_15",
+      "level_diff_at_15",
+      "kills_at_15",
+      "deaths_at_15",
+      "assists_at_15",
+      "opp_kills_on_me_at_15",
+      "opp_kills_on_teammates_at_15",
+      "level_6_seconds",
+      "item_1_time_diff_vs_opp_sec",
+      "plates_diff",
+      "my_lane_support_balance_15_pct",
+      "sup_roam_presence_15_pct",
+      "jg_lane_pressure_15_pct",
+      "ally_jg_my_lane_presence_15_pct",
+      "enemy_jg_my_lane_presence_15_pct",
+      "ally_sup_my_lane_presence_15_pct",
+      "enemy_sup_my_lane_presence_15_pct",
+      "lane_minions_first_10m",
+      "jungle_cs_first_10m",
+      "max_cs_adv_lane_opp",
+      "effective_heal_and_shielding",
+      "save_ally_from_death",
+      "control_ward_river_enemy_half_pct",
+      "dodge_skillshots_small_window",
+      "land_skillshots_early",
+      "hoarding_1400g_minutes_pct",
+      "dead_time_pct",
+      "first_dragon_presence",
+      "first_voidgrubs_presence"
+    ],
+    "clean_features": [
+      "cspm",
+      "dpm",
+      "turret_dpm",
+      "dgr",
+      "vision_per_m",
+      "wards_placed_per_m",
+      "wards_cleared_per_m",
+      "control_wards_per_m",
+      "cc_per_m",
+      "mitigated_per_m",
+      "kill_participation_pct",
+      "deaths_per_30m",
+      "deaths_before_obj_per_30m",
+      "isolated_deaths_per_30m",
+      "solo_deaths_per_30m",
+      "never_died",
+      "first_death_sec_filled",
+      "gold_unspent_at_death_avg",
+      "bounties_given",
+      "bounties_collected",
+      "team_bounties_presence_pct",
+      "deaths_by_enemy_jungler_at_15",
+      "gold_diff_at_15",
+      "cs_diff_at_15",
+      "level_diff_at_15",
+      "kills_at_15",
+      "deaths_at_15",
+      "assists_at_15",
+      "opp_kills_on_me_at_15",
+      "opp_kills_on_teammates_at_15",
+      "level_6_seconds",
+      "item_1_time_diff_vs_opp_sec",
+      "plates_diff",
+      "my_lane_support_balance_15_pct",
+      "sup_roam_presence_15_pct",
+      "jg_lane_pressure_15_pct",
+      "ally_jg_my_lane_presence_15_pct",
+      "enemy_jg_my_lane_presence_15_pct",
+      "ally_sup_my_lane_presence_15_pct",
+      "enemy_sup_my_lane_presence_15_pct",
+      "lane_minions_first_10m",
+      "jungle_cs_first_10m",
+      "max_cs_adv_lane_opp",
+      "effective_heal_and_shielding",
+      "save_ally_from_death",
+      "control_ward_river_enemy_half_pct",
+      "dodge_skillshots_small_window",
+      "land_skillshots_early",
+      "hoarding_1400g_minutes_pct",
+      "dead_time_pct",
+      "first_dragon_presence",
+      "first_voidgrubs_presence",
+      "position"
+    ],
+    "early_excluded": [
+      "bounties_collected",
+      "bounties_given",
+      "team_bounties_presence_pct",
+      "turret_dpm"
+    ],
+    "early_numeric": [
+      "cspm",
+      "dpm",
+      "dgr",
+      "vision_per_m",
+      "wards_placed_per_m",
+      "wards_cleared_per_m",
+      "control_wards_per_m",
+      "cc_per_m",
+      "mitigated_per_m",
+      "kill_participation_pct",
+      "deaths_per_30m",
+      "deaths_before_obj_per_30m",
+      "isolated_deaths_per_30m",
+      "solo_deaths_per_30m",
+      "never_died",
+      "first_death_sec_filled",
+      "gold_unspent_at_death_avg",
+      "deaths_by_enemy_jungler_at_15",
+      "gold_diff_at_15",
+      "cs_diff_at_15",
+      "level_diff_at_15",
+      "kills_at_15",
+      "deaths_at_15",
+      "assists_at_15",
+      "opp_kills_on_me_at_15",
+      "opp_kills_on_teammates_at_15",
+      "level_6_seconds",
+      "item_1_time_diff_vs_opp_sec",
+      "plates_diff",
+      "my_lane_support_balance_15_pct",
+      "sup_roam_presence_15_pct",
+      "jg_lane_pressure_15_pct",
+      "ally_jg_my_lane_presence_15_pct",
+      "enemy_jg_my_lane_presence_15_pct",
+      "ally_sup_my_lane_presence_15_pct",
+      "enemy_sup_my_lane_presence_15_pct",
+      "lane_minions_first_10m",
+      "jungle_cs_first_10m",
+      "max_cs_adv_lane_opp",
+      "effective_heal_and_shielding",
+      "save_ally_from_death",
+      "control_ward_river_enemy_half_pct",
+      "dodge_skillshots_small_window",
+      "land_skillshots_early",
+      "hoarding_1400g_minutes_pct",
+      "dead_time_pct",
+      "first_dragon_presence",
+      "first_voidgrubs_presence"
+    ],
+    "new_stage25_features": [
+      "my_lane_support_balance_15_pct",
+      "sup_roam_presence_15_pct",
+      "jg_lane_pressure_15_pct",
+      "ally_jg_my_lane_presence_15_pct",
+      "enemy_jg_my_lane_presence_15_pct",
+      "ally_sup_my_lane_presence_15_pct",
+      "enemy_sup_my_lane_presence_15_pct",
+      "lane_minions_first_10m",
+      "jungle_cs_first_10m",
+      "max_cs_adv_lane_opp",
+      "effective_heal_and_shielding",
+      "save_ally_from_death",
+      "control_ward_river_enemy_half_pct",
+      "dodge_skillshots_small_window",
+      "land_skillshots_early",
+      "hoarding_1400g_minutes_pct",
+      "dead_time_pct",
+      "first_dragon_presence",
+      "first_voidgrubs_presence"
+    ],
+    "skill_features": [
+      "cspm",
+      "vision_per_m",
+      "wards_placed_per_m",
+      "wards_cleared_per_m",
+      "control_wards_per_m",
+      "level_6_seconds",
+      "first_death_sec_filled",
+      "never_died",
+      "deaths_per_30m",
+      "isolated_deaths_per_30m",
+      "gold_unspent_at_death_avg",
+      "dpm",
+      "dgr",
+      "lane_minions_first_10m",
+      "jungle_cs_first_10m",
+      "max_cs_adv_lane_opp",
+      "effective_heal_and_shielding",
+      "save_ally_from_death",
+      "control_ward_river_enemy_half_pct",
+      "dodge_skillshots_small_window",
+      "land_skillshots_early",
+      "hoarding_1400g_minutes_pct",
+      "dead_time_pct",
+      "first_dragon_presence",
+      "first_voidgrubs_presence",
+      "sup_roam_presence_15_pct",
+      "jg_lane_pressure_15_pct",
+      "position"
+    ],
+    "residualizer_confounders": [
+      "position",
+      "allies_gd15",
+      "allies_kills_15",
+      "duration_seconds",
+      "my_lane_support_balance_15_pct"
+    ]
+  },
+  "selected_alpha_impact": 0.5,
+  "alpha_selection_criterion": "max val_rank_spearman among alpha with val_win_roc_auc >= 0.78 (tie-break min |val within_tier_teammate_corr|)",
+  "alpha_selection_pareto_feasible": true,
+  "alpha_search": [
+    {
+      "alpha_impact": 0.2,
+      "alpha_skill": 0.8,
+      "val_win_roc_auc": 0.6019648,
+      "val_win_logloss": 0.6762655923745241,
+      "val_win_brier": 0.2417719559412287,
+      "val_rank_spearman": 0.7000734783052762,
+      "val_adjacent_tier_auc": 0.5964577777777778,
+      "val_teammate_corr": 0.7146680454368458,
+      "val_within_tier_teammate_corr": 0.28774509523523834,
+      "val_score_mean": 56.41690932888525,
+      "val_score_std": 9.951963748117738,
+      "val_score_min": 30.476138967646865,
+      "val_score_max": 81.48507837386863
+    },
+    {
+      "alpha_impact": 0.3,
+      "alpha_skill": 0.7,
+      "val_win_roc_auc": 0.6643321600000001,
+      "val_win_logloss": 0.6486905216364842,
+      "val_win_brier": 0.22900638321532843,
+      "val_rank_spearman": 0.6666952647790648,
+      "val_adjacent_tier_auc": 0.5882622222222222,
+      "val_teammate_corr": 0.723257204077441,
+      "val_within_tier_teammate_corr": 0.40555067335334793,
+      "val_score_mean": 56.3565234054603,
+      "val_score_std": 9.212064030819516,
+      "val_score_min": 31.8138667456954,
+      "val_score_max": 80.44800772235322
+    },
+    {
+      "alpha_impact": 0.4,
+      "alpha_skill": 0.6,
+      "val_win_roc_auc": 0.7327041599999999,
+      "val_win_logloss": 0.6026917985850585,
+      "val_win_brier": 0.20864849014217426,
+      "val_rank_spearman": 0.6052683646180379,
+      "val_adjacent_tier_auc": 0.5743777777777779,
+      "val_teammate_corr": 0.7352249764971532,
+      "val_within_tier_teammate_corr": 0.5304220843876551,
+      "val_score_mean": 56.29613748203537,
+      "val_score_std": 8.739282535298676,
+      "val_score_min": 33.09571675721632,
+      "val_score_max": 79.41093707083782
+    },
+    {
+      "alpha_impact": 0.45,
+      "alpha_skill": 0.55,
+      "val_win_roc_auc": 0.7676796799999999,
+      "val_win_logloss": 0.5727827755093212,
+      "val_win_brier": 0.19564874357122466,
+      "val_rank_spearman": 0.561920761445729,
+      "val_adjacent_tier_auc": 0.5662155555555555,
+      "val_teammate_corr": 0.7420187741005981,
+      "val_within_tier_teammate_corr": 0.5854998117334352,
+      "val_score_mean": 56.2659445203229,
+      "val_score_std": 8.617782478174194,
+      "val_score_min": 33.73664176297678,
+      "val_score_max": 78.89240174508012
+    },
+    {
+      "alpha_impact": 0.5,
+      "alpha_skill": 0.5,
+      "val_win_roc_auc": 0.80131984,
+      "val_win_logloss": 0.5395432416733718,
+      "val_win_brier": 0.1812590868841286,
+      "val_rank_spearman": 0.5109769735874712,
+      "val_adjacent_tier_auc": 0.5588066666666668,
+      "val_teammate_corr": 0.7489056541582496,
+      "val_within_tier_teammate_corr": 0.6327486054912493,
+      "val_score_mean": 56.235751558610424,
+      "val_score_std": 8.57790120107611,
+      "val_score_min": 34.37756676873725,
+      "val_score_max": 78.37386641932241
+    },
+    {
+      "alpha_impact": 0.6,
+      "alpha_skill": 0.4,
+      "val_win_roc_auc": 0.85619424,
+      "val_win_logloss": 0.47185864998380866,
+      "val_win_brier": 0.15239104862142105,
+      "val_rank_spearman": 0.39795787448839814,
+      "val_adjacent_tier_auc": 0.54566,
+      "val_teammate_corr": 0.7614374743978941,
+      "val_within_tier_teammate_corr": 0.7024224439688448,
+      "val_score_mean": 56.17536563518548,
+      "val_score_std": 8.745176559616057,
+      "val_score_min": 35.65941678025817,
+      "val_score_max": 77.33679576780702
+    },
+    {
+      "alpha_impact": 0.7,
+      "alpha_skill": 0.30000000000000004,
+      "val_win_roc_auc": 0.88807584,
+      "val_win_logloss": 0.41886878932598937,
+      "val_win_brier": 0.13165881702094367,
+      "val_rank_spearman": 0.2986232058310858,
+      "val_adjacent_tier_auc": 0.5340488888888889,
+      "val_teammate_corr": 0.7704839333345018,
+      "val_within_tier_teammate_corr": 0.7437260694785247,
+      "val_score_mean": 56.11497971176053,
+      "val_score_std": 9.223244080153254,
+      "val_score_min": 36.9412667917791,
+      "val_score_max": 76.2997251162916
+    }
+  ],
+  "ebm_status": "trained: ExplainableBoostingClassifier on early-clean features; ExplainableBoostingRegressor (skill) trained",
+  "ebm_artifacts": {
+    "classifier_top15": [
+      {
+        "feature": "deaths_per_30m",
+        "importance": 2.5636101204743125,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "plates_diff",
+        "importance": 1.5426432713589382,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "dpm",
+        "importance": 1.240427673508707,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "dead_time_pct",
+        "importance": 0.9526930483243153,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "deaths_at_15",
+        "importance": 0.9526404427795487,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "dgr",
+        "importance": 0.6806888671557326,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "cspm",
+        "importance": 0.5905483766794968,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "deaths_before_obj_per_30m",
+        "importance": 0.565181626369408,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "kill_participation_pct",
+        "importance": 0.4541768289276659,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "gold_diff_at_15",
+        "importance": 0.3289928364646125,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "max_cs_adv_lane_opp",
+        "importance": 0.30971064828575956,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "jungle_cs_first_10m",
+        "importance": 0.26624049635769403,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "assists_at_15",
+        "importance": 0.2446679543587642,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "cs_diff_at_15",
+        "importance": 0.22176963615121295,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "first_death_sec_filled",
+        "importance": 0.2147419003810595,
+        "signed_importance": NaN
+      }
+    ],
+    "regressor_top15": [
+      {
+        "feature": "cspm",
+        "importance": 1.315668787756644,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "lane_minions_first_10m",
+        "importance": 0.851582230488383,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "max_cs_adv_lane_opp",
+        "importance": 0.67955636376187,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "wards_cleared_per_m",
+        "importance": 0.6175759073643258,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "deaths_per_30m",
+        "importance": 0.5856559685255788,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "wards_placed_per_m",
+        "importance": 0.5505116004590639,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "dead_time_pct",
+        "importance": 0.3983912393499297,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "jungle_cs_first_10m",
+        "importance": 0.37533591872908983,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "control_wards_per_m",
+        "importance": 0.3079717419941488,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "sup_roam_presence_15_pct",
+        "importance": 0.29452673209801405,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "vision_per_m",
+        "importance": 0.2835874797338999,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "gold_unspent_at_death_avg",
+        "importance": 0.270041922333714,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "dpm",
+        "importance": 0.25331829508669984,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "effective_heal_and_shielding",
+        "importance": 0.23471884565209347,
+        "signed_importance": NaN
+      },
+      {
+        "feature": "level_6_seconds",
+        "importance": 0.20779536892526404,
+        "signed_importance": NaN
+      }
+    ],
+    "regressor_test_corr_with_tier": 0.7156659343542292
+  },
+  "treeshap_method": {
+    "impact": "shap.TreeExplainer",
+    "skill": "shap.TreeExplainer"
+  },
+  "treeshap_top10": {
+    "impact": [
+      {
+        "feature": "resid_plates_diff",
+        "importance": 0.8949748123063708,
+        "mean_abs_shap": 0.8949748123063708,
+        "mean_shap": -0.00419360285183076
+      },
+      {
+        "feature": "deaths_before_obj_per_30m",
+        "importance": 0.7653323341553359,
+        "mean_abs_shap": 0.7653323341553359,
+        "mean_shap": -0.004612968150559191
+      },
+      {
+        "feature": "dead_time_pct",
+        "importance": 0.6412428048716451,
+        "mean_abs_shap": 0.6412428048716451,
+        "mean_shap": -0.06299965027702661
+      },
+      {
+        "feature": "resid_gold_diff_at_15",
+        "importance": 0.47538878029994613,
+        "mean_abs_shap": 0.47538878029994613,
+        "mean_shap": 0.002273498752812221
+      },
+      {
+        "feature": "assists_at_15",
+        "importance": 0.2811921016348585,
+        "mean_abs_shap": 0.2811921016348585,
+        "mean_shap": -0.008664664070991236
+      },
+      {
+        "feature": "resid_dpm",
+        "importance": 0.27733625466128276,
+        "mean_abs_shap": 0.27733625466128276,
+        "mean_shap": 0.014217270026413362
+      },
+      {
+        "feature": "resid_deaths_per_30m",
+        "importance": 0.2685792141599438,
+        "mean_abs_shap": 0.2685792141599438,
+        "mean_shap": 0.06628329833294708
+      },
+      {
+        "feature": "kills_at_15",
+        "importance": 0.23627897487750038,
+        "mean_abs_shap": 0.23627897487750038,
+        "mean_shap": 0.004200610783130142
+      },
+      {
+        "feature": "opp_kills_on_teammates_at_15",
+        "importance": 0.2116078981283526,
+        "mean_abs_shap": 0.2116078981283526,
+        "mean_shap": 0.005857095545558676
+      },
+      {
+        "feature": "resid_kill_participation_pct",
+        "importance": 0.19043544608546575,
+        "mean_abs_shap": 0.19043544608546575,
+        "mean_shap": 0.01068321253715594
+      }
+    ],
+    "skill": [
+      {
+        "feature": "cspm",
+        "importance": 0.9838186291771959,
+        "mean_abs_shap": 0.9838186291771959,
+        "mean_shap": 0.05105010083670942
+      },
+      {
+        "feature": "wards_cleared_per_m",
+        "importance": 0.5683698554529376,
+        "mean_abs_shap": 0.5683698554529376,
+        "mean_shap": 0.04768260533908588
+      },
+      {
+        "feature": "max_cs_adv_lane_opp",
+        "importance": 0.49242438343814493,
+        "mean_abs_shap": 0.49242438343814493,
+        "mean_shap": 0.013516943720358197
+      },
+      {
+        "feature": "lane_minions_first_10m",
+        "importance": 0.38980328446979245,
+        "mean_abs_shap": 0.38980328446979245,
+        "mean_shap": 0.009572248562263122
+      },
+      {
+        "feature": "gold_unspent_at_death_avg",
+        "importance": 0.26807645308599676,
+        "mean_abs_shap": 0.26807645308599676,
+        "mean_shap": 0.008886188980818943
+      },
+      {
+        "feature": "control_wards_per_m",
+        "importance": 0.2644234012117148,
+        "mean_abs_shap": 0.2644234012117148,
+        "mean_shap": 0.022220931009560515
+      },
+      {
+        "feature": "deaths_per_30m",
+        "importance": 0.2019177690626306,
+        "mean_abs_shap": 0.2019177690626306,
+        "mean_shap": -0.020462585632373166
+      },
+      {
+        "feature": "jungle_cs_first_10m",
+        "importance": 0.19582336785726415,
+        "mean_abs_shap": 0.19582336785726415,
+        "mean_shap": -0.004202015677005034
+      },
+      {
+        "feature": "wards_placed_per_m",
+        "importance": 0.19573710695151575,
+        "mean_abs_shap": 0.19573710695151575,
+        "mean_shap": -0.022332164919408804
+      },
+      {
+        "feature": "level_6_seconds",
+        "importance": 0.1764323653882758,
+        "mean_abs_shap": 0.1764323653882758,
+        "mean_shap": 0.019693803999125285
+      }
+    ]
+  },
+  "causal_effects_path": "reports/stage2_5_causal_effects.csv",
+  "causal_effects": [
+    {
+      "factor": "deaths_before_obj_per_30m",
+      "treatment_col": "deaths_before_obj_per_30m",
+      "unit": "per +1 death before objective / 30m",
+      "subset": "all_train",
+      "treatment_scale": 1.0,
+      "n_rows": 144970,
+      "n_matches": 14497,
+      "n_folds": 5,
+      "outcome_mean": 0.5,
+      "treatment_mean": 1.1598347338569162,
+      "treatment_std": 1.1969117589201173,
+      "t_resid_std": 1.0750819552925672,
+      "y_resid_std": 0.4021313457052359,
+      "theta": -0.11281812718273283,
+      "se": 0.0009275604598719947,
+      "ate_pp": -11.281812718273283,
+      "se_pp": 0.09275604598719947,
+      "ci_low_pp": -11.463614568408193,
+      "ci_high_pp": -11.100010868138373
+    },
+    {
+      "factor": "isolated_deaths_per_30m",
+      "treatment_col": "isolated_deaths_per_30m",
+      "unit": "per +1 isolated death / 30m",
+      "subset": "all_train",
+      "treatment_scale": 1.0,
+      "n_rows": 144970,
+      "n_matches": 14497,
+      "n_folds": 5,
+      "outcome_mean": 0.5,
+      "treatment_mean": 2.2588519442273958,
+      "treatment_std": 2.056575250426121,
+      "t_resid_std": 1.6697110289498487,
+      "y_resid_std": 0.4021313457052359,
+      "theta": -0.020417917621258167,
+      "se": 0.0005964858988777921,
+      "ate_pp": -2.0417917621258166,
+      "se_pp": 0.059648589887779206,
+      "ci_low_pp": -2.1587029983058637,
+      "ci_high_pp": -1.9248805259457695
+    },
+    {
+      "factor": "gold_unspent_at_death_avg",
+      "treatment_col": "gold_unspent_at_death_avg",
+      "unit": "per +1000g unspent at death",
+      "subset": "all_train",
+      "treatment_scale": 1000.0,
+      "n_rows": 144970,
+      "n_matches": 14497,
+      "n_folds": 5,
+      "outcome_mean": 0.5,
+      "treatment_mean": 0.6742379112919914,
+      "treatment_std": 0.3273263082213238,
+      "t_resid_std": 0.288338268732466,
+      "y_resid_std": 0.4021313457052359,
+      "theta": 0.07571086758221127,
+      "se": 0.003392867995654025,
+      "ate_pp": 7.571086758221127,
+      "se_pp": 0.3392867995654025,
+      "ci_low_pp": 6.906084631072938,
+      "ci_high_pp": 8.236088885369314
+    },
+    {
+      "factor": "team_bounties_presence_pct",
+      "treatment_col": "team_bounties_presence_pct",
+      "unit": "per +10pp presence in team bounties",
+      "subset": "has_team_bounties == True",
+      "treatment_scale": 10.0,
+      "n_rows": 120380,
+      "n_matches": 14475,
+      "n_folds": 5,
+      "outcome_mean": 0.41198704103671707,
+      "treatment_mean": 5.3753847314024785,
+      "treatment_std": 3.4456055086053547,
+      "t_resid_std": 3.3050522837829064,
+      "y_resid_std": 0.42056914920651506,
+      "theta": -0.010159480761349489,
+      "se": 0.0003628666485503709,
+      "ate_pp": -1.0159480761349489,
+      "se_pp": 0.03628666485503709,
+      "ci_low_pp": -1.0870699392508216,
+      "ci_high_pp": -0.9448262130190762
+    },
+    {
+      "factor": "hoarding_1400g_minutes_pct",
+      "treatment_col": "hoarding_1400g_minutes_pct",
+      "unit": "per +10pp minutes holding >=1400g",
+      "subset": "all_train",
+      "treatment_scale": 10.0,
+      "n_rows": 144970,
+      "n_matches": 14497,
+      "n_folds": 5,
+      "outcome_mean": 0.5,
+      "treatment_mean": 0.8184308893002831,
+      "treatment_std": 0.9174244130935375,
+      "t_resid_std": 0.7390835128497024,
+      "y_resid_std": 0.4021313457052359,
+      "theta": 0.05478106918801001,
+      "se": 0.0014213445038571556,
+      "ate_pp": 5.478106918801001,
+      "se_pp": 0.14213445038571557,
+      "ci_low_pp": 5.199523396044999,
+      "ci_high_pp": 5.756690441557004
+    },
+    {
+      "factor": "my_lane_support_balance_15_pct",
+      "treatment_col": "my_lane_support_balance_15_pct",
+      "unit": "per +10pp my-lane support balance (ally - enemy)",
+      "subset": "all_train",
+      "treatment_scale": 10.0,
+      "n_rows": 144970,
+      "n_matches": 14497,
+      "n_folds": 5,
+      "outcome_mean": 0.5,
+      "treatment_mean": -2.8029359661502885e-19,
+      "treatment_std": 1.5847358668944391,
+      "t_resid_std": 1.5703862592413802,
+      "y_resid_std": 0.4021313457052359,
+      "theta": 0.0008420635397252704,
+      "se": 0.0006712475483447242,
+      "ate_pp": 0.08420635397252704,
+      "se_pp": 0.06712475483447242,
+      "ci_low_pp": -0.04735816550303889,
+      "ci_high_pp": 0.21577087344809295
+    }
+  ],
+  "causal_treatments": [
+    "deaths_before_obj_per_30m",
+    "isolated_deaths_per_30m",
+    "gold_unspent_at_death_avg",
+    "team_bounties_presence_pct",
+    "hoarding_1400g_minutes_pct",
+    "my_lane_support_balance_15_pct"
+  ],
+  "causal_sign_comparison": {
+    "old_gold_unspent_at_death_avg_ate_pp": 7.700914433885966,
+    "new_hoarding_1400g_minutes_pct_ate_pp": 5.478106918801001,
+    "same_sign": true
+  },
+  "residualization_summary": [
+    {
+      "target": "dpm",
+      "raw_mean": 749.7445122509168,
+      "raw_std": 359.52905972479493,
+      "resid_mean": -0.1369304785684791,
+      "resid_std": 293.65240648927113,
+      "oof_r2": 0.3328874196549536
+    },
+    {
+      "target": "dgr",
+      "raw_mean": 0.9772993430769533,
+      "raw_std": 0.2958436819468283,
+      "resid_mean": -3.400525154771433e-05,
+      "resid_std": 0.25151295197512025,
+      "oof_r2": 0.2772366682252483
+    },
+    {
+      "target": "cspm",
+      "raw_mean": 5.831652423502722,
+      "raw_std": 2.642957493393864,
+      "resid_mean": 0.00011006363525240108,
+      "resid_std": 1.2587774860936567,
+      "oof_r2": 0.773161077046605
+    },
+    {
+      "target": "kill_participation_pct",
+      "raw_mean": 45.59719951296458,
+      "raw_std": 15.881597480482636,
+      "resid_mean": -0.004105058098270634,
+      "resid_std": 13.708168388700729,
+      "oof_r2": 0.25497560763920757
+    },
+    {
+      "target": "deaths_per_30m",
+      "raw_mean": 6.551747219036661,
+      "raw_std": 3.2187683557434594,
+      "resid_mean": -0.0007824022796671209,
+      "resid_std": 2.8987768939644387,
+      "oof_r2": 0.18894531795938374
+    },
+    {
+      "target": "gold_diff_at_15",
+      "raw_mean": 0.0,
+      "raw_std": 1517.3203724837952,
+      "resid_mean": -0.12288061143378493,
+      "resid_std": 1429.3012821423604,
+      "oof_r2": 0.11265401486553261
+    },
+    {
+      "target": "plates_diff",
+      "raw_mean": 0.0,
+      "raw_std": 9.192184419247774,
+      "resid_mean": 0.0001507974282352758,
+      "resid_std": 8.218973627205893,
+      "oof_r2": 0.20053820176512593
+    }
+  ],
+  "runs": {
+    "stage25_clean_logreg": {
+      "run_id": "20261227_194332_10a564",
+      "metrics": {
+        "win_roc_auc": 0.9363463200000001,
+        "win_logloss": 0.3224662852235623,
+        "win_brier": 0.09800608567871631,
+        "rank_spearman": -0.00585252669978936,
+        "adjacent_tier_auc": 0.5002088888888889,
+        "split_half_r": 0.12441109112043316,
+        "split_half_spearman": 0.15772394562565353,
+        "teammate_corr": 0.8377496636972813,
+        "within_tier_teammate_corr": 0.8377225459761783,
+        "teacher_fidelity_r2": null,
+        "teacher_fidelity_spearman": null
+      },
+      "details": {
+        "player_rank_spearman": -0.047086284213590936,
+        "player_rank_spearman_details": {
+          "n_players": 151,
+          "n_rows": 4259,
+          "rank_col": "player_rank",
+          "reason": null
+        }
+      },
+      "report_path": "experiments/20261227_194332_10a564_stage25_clean_logreg/report.md"
+    },
+    "stage25_clean_lgbm": {
+      "run_id": "20261227_194509_bf2a81",
+      "metrics": {
+        "win_roc_auc": 0.95466092,
+        "win_logloss": 0.27519598770690984,
+        "win_brier": 0.08523955185568492,
+        "rank_spearman": 0.000489855013018262,
+        "adjacent_tier_auc": 0.5007055555555556,
+        "split_half_r": 0.10492835972736235,
+        "split_half_spearman": 0.13627047751829907,
+        "teammate_corr": 0.885932283951298,
+        "within_tier_teammate_corr": 0.8859169132511279,
+        "teacher_fidelity_r2": null,
+        "teacher_fidelity_spearman": null
+      },
+      "details": {
+        "player_rank_spearman": -0.018367094788678467,
+        "player_rank_spearman_details": {
+          "n_players": 151,
+          "n_rows": 4259,
+          "rank_col": "player_rank",
+          "reason": null
+        }
+      },
+      "report_path": "experiments/20261227_194509_bf2a81_stage25_clean_lgbm/report.md"
+    },
+    "stage25_early_logreg": {
+      "run_id": "20261227_194547_ae65dc",
+      "metrics": {
+        "win_roc_auc": 0.9314975600000001,
+        "win_logloss": 0.3343248257502534,
+        "win_brier": 0.10247307255741239,
+        "rank_spearman": -0.009835378348636502,
+        "adjacent_tier_auc": 0.5000199999999999,
+        "split_half_r": 0.11629281864900397,
+        "split_half_spearman": 0.13949459742070405,
+        "teammate_corr": 0.8171533056379956,
+        "within_tier_teammate_corr": 0.8171087065599354,
+        "teacher_fidelity_r2": null,
+        "teacher_fidelity_spearman": null
+      },
+      "details": {
+        "player_rank_spearman": -0.022048617147303582,
+        "player_rank_spearman_details": {
+          "n_players": 151,
+          "n_rows": 4259,
+          "rank_col": "player_rank",
+          "reason": null
+        }
+      },
+      "report_path": "experiments/20261227_194547_ae65dc_stage25_early_logreg/report.md"
+    },
+    "stage25_early_lgbm": {
+      "run_id": "20261227_194707_b81d6a",
+      "metrics": {
+        "win_roc_auc": 0.9446291200000001,
+        "win_logloss": 0.30291013058984406,
+        "win_brier": 0.09471591255410278,
+        "rank_spearman": -0.003876415512631937,
+        "adjacent_tier_auc": 0.5002822222222222,
+        "split_half_r": 0.11906421256667382,
+        "split_half_spearman": 0.14261066573719067,
+        "teammate_corr": 0.8393480994876051,
+        "within_tier_teammate_corr": 0.8393329815876933,
+        "teacher_fidelity_r2": null,
+        "teacher_fidelity_spearman": null
+      },
+      "details": {
+        "player_rank_spearman": 0.002917224320191185,
+        "player_rank_spearman_details": {
+          "n_players": 151,
+          "n_rows": 4259,
+          "rank_col": "player_rank",
+          "reason": null
+        }
+      },
+      "report_path": "experiments/20261227_194707_b81d6a_stage25_early_lgbm/report.md"
+    },
+    "stage25_residual_deconfounded": {
+      "run_id": "20261227_195032_0699a7",
+      "metrics": {
+        "win_roc_auc": 0.9048204400000001,
+        "win_logloss": 0.390565305953222,
+        "win_brier": 0.12443089382331857,
+        "rank_spearman": 0.02176613260737469,
+        "adjacent_tier_auc": 0.5031594444444445,
+        "split_half_r": 0.15746232820618297,
+        "split_half_spearman": 0.18375392122690828,
+        "teammate_corr": 0.7628706137142356,
+        "within_tier_teammate_corr": 0.7624844746094007,
+        "teacher_fidelity_r2": null,
+        "teacher_fidelity_spearman": null
+      },
+      "details": {
+        "player_rank_spearman": 0.004705497561924545,
+        "player_rank_spearman_details": {
+          "n_players": 151,
+          "n_rows": 4259,
+          "rank_col": "player_rank",
+          "reason": null
+        }
+      },
+      "report_path": "experiments/20261227_195032_0699a7_stage25_residual_deconfounded/report.md"
+    },
+    "stage25_dual_head_skill_impact": {
+      "run_id": "20261227_195217_8cf48d",
+      "metrics": {
+        "win_roc_auc": 0.7866396,
+        "win_logloss": 0.5581573982227223,
+        "win_brier": 0.18869759359225993,
+        "rank_spearman": 0.511365882564221,
+        "adjacent_tier_auc": 0.5601227777777777,
+        "split_half_r": 0.8983995650187344,
+        "split_half_spearman": 0.8947019867549668,
+        "teammate_corr": 0.7351363680811255,
+        "within_tier_teammate_corr": 0.6036414647391894,
+        "teacher_fidelity_r2": null,
+        "teacher_fidelity_spearman": null
+      },
+      "details": {
+        "player_rank_spearman": 0.07362676380846163,
+        "player_rank_spearman_details": {
+          "n_players": 151,
+          "n_rows": 4259,
+          "rank_col": "player_rank",
+          "reason": null
+        },
+        "head_diagnostics": {
+          "impact_head": {
+            "test_teammate_corr": 0.7628706137142356,
+            "test_within_tier_teammate_corr": 0.7624844746094008
+          },
+          "skill_head": {
+            "test_teammate_corr": 0.7026098088082565,
+            "test_within_tier_teammate_corr": 0.1275871621698654
+          },
+          "combined_score": {
+            "test_teammate_corr": 0.7351363680811255,
+            "test_within_tier_teammate_corr": 0.6036414647391894
+          },
+          "note": "Tier-demeaning removes the shared match tier: Skill Head drops well below 0.25, while the win-predicting Impact/Dual-Head keeps a residual team-outcome correlation because match outcome is shared by all 5 teammates."
+        }
+      },
+      "report_path": "experiments/20261227_195217_8cf48d_stage25_dual_head_skill_impact/report.md"
+    },
+    "stage25_clean_ebm": {
+      "run_id": "20261227_195422_c0faeb",
+      "metrics": {
+        "win_roc_auc": 0.9388448799999999,
+        "win_logloss": 0.3164603464271637,
+        "win_brier": 0.09868445912358852,
+        "rank_spearman": -0.009333649809486057,
+        "adjacent_tier_auc": 0.5000566666666667,
+        "split_half_r": 0.07697949769586782,
+        "split_half_spearman": 0.11720111537120946,
+        "teammate_corr": 0.8272144444202637,
+        "within_tier_teammate_corr": 0.8271855591234176,
+        "teacher_fidelity_r2": null,
+        "teacher_fidelity_spearman": null
+      },
+      "details": {
+        "player_rank_spearman": 0.008814290149264528,
+        "player_rank_spearman_details": {
+          "n_players": 151,
+          "n_rows": 4259,
+          "rank_col": "player_rank",
+          "reason": null
+        }
+      },
+      "report_path": "experiments/20261227_195422_c0faeb_stage25_clean_ebm/report.md"
+    }
+  },
+  "head_diagnostics": {
+    "impact_head": {
+      "test_teammate_corr": 0.7628706137142356,
+      "test_within_tier_teammate_corr": 0.7624844746094008
+    },
+    "skill_head": {
+      "test_teammate_corr": 0.7026098088082565,
+      "test_within_tier_teammate_corr": 0.1275871621698654
+    },
+    "combined_score": {
+      "test_teammate_corr": 0.7351363680811255,
+      "test_within_tier_teammate_corr": 0.6036414647391894
+    },
+    "note": "Tier-demeaning removes the shared match tier: Skill Head drops well below 0.25, while the win-predicting Impact/Dual-Head keeps a residual team-outcome correlation because match outcome is shared by all 5 teammates."
+  }
+}

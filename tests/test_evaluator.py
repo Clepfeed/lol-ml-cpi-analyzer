@@ -300,6 +300,89 @@ def test_rank_metrics_nan_tier_numeric_and_role_stratification():
     assert len(details["adjacent_tier_pairs"]) == 4  # tiers 1..5 -> 4 adjacent pairs
 
 
+def test_within_tier_teammate_corr_removes_match_tier_main_effect():
+    from src.evaluator import compute_within_tier_teammate_corr
+
+    tiers = [
+        "IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM",
+        "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER",
+    ]
+    rng = np.random.default_rng(123)
+    rows = []
+    for t_idx, tier in enumerate(tiers):
+        for m in range(30):
+            match_id = f"T{t_idx}_{m}"
+            for team in (100, 200):
+                for slot in range(5):
+                    rows.append(
+                        {
+                            "match_id": match_id,
+                            "team_id": team,
+                            "tier_label": tier,
+                            "player_id": f"{match_id}_{team}_{slot}",
+                        }
+                    )
+    df = pd.DataFrame(rows)
+    tier_effect = df["tier_label"].map({t: (i + 1) * 10.0 for i, t in enumerate(tiers)})
+    independent = pd.Series(
+        tier_effect.to_numpy() + rng.normal(0, 1.0, size=len(df)),
+        index=df.index,
+    )
+    raw_corr, _ = compute_teammate_corr(df, independent, seed=7)
+    within_corr, details = compute_within_tier_teammate_corr(
+        df, independent, tier_col="tier_label", seed=7
+    )
+    assert raw_corr is not None and raw_corr > 0.95
+    assert within_corr is not None
+    assert abs(within_corr) < 0.12
+    assert details["n_tiers"] == 10
+    assert details["n_pairs"] == len(df)
+
+    # Shared team strength inside the same tier must still be detected.
+    team_effect = {
+        (m, team): float(rng.normal(0, 5))
+        for m in df["match_id"].unique()
+        for team in (100, 200)
+    }
+    shared_within = pd.Series(
+        [
+            row.tier_label_i * 10.0 + team_effect[(row.match_id, row.team_id)] + rng.normal(0, 0.2)
+            for row in df.assign(
+                tier_label_i=df["tier_label"].map({t: i + 1 for i, t in enumerate(tiers)})
+            ).itertuples()
+        ],
+        index=df.index,
+    )
+    shared_within_corr, _ = compute_within_tier_teammate_corr(
+        df, shared_within, tier_col="tier_label", seed=7
+    )
+    assert shared_within_corr is not None and shared_within_corr > 0.7
+
+
+def test_player_rank_spearman_reported_in_details():
+    df = _full_eval_frame()
+    split = make_stability_eval(df, min_matches=25)
+    rng = np.random.default_rng(9)
+    score = df["player_rank"] * 5.0 + rng.normal(0, 2.0, size=len(df))
+    eval_df = df.copy()
+    eval_df["score"] = score
+    eval_df["win_prob"] = np.clip(0.5 + (df["win"] - 0.5) * 0.3, 0.01, 0.99)
+    result = evaluate_predictions(
+        "rank_stability_check",
+        eval_df,
+        scores=eval_df["score"],
+        win_prob=eval_df["win_prob"],
+        stability_split=split,
+        stability_min_matches=25,
+    )
+    details = result.details
+    assert "player_rank_spearman" in details
+    assert details["player_rank_spearman"] is not None
+    assert details["player_rank_spearman"] > 0.7
+    assert details["player_rank_spearman_details"]["n_players"] >= 40
+    assert result.metrics["within_tier_teammate_corr"] is not None
+
+
 def test_teammate_corr_shared_team_score_is_one_and_independent_is_near_zero():
     df = _team_frame(60)
     rng = np.random.default_rng(11)

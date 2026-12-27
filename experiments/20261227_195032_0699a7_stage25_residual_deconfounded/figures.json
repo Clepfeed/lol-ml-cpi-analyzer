@@ -1,0 +1,6 @@
+{
+  "stage25_residual_deconfounded_score_distribution": "../../reports/figures/02b_stage2_5_20k_and_ebm/stage25_residual_deconfounded_score_distribution.png",
+  "stage25_residual_deconfounded_calibration": "../../reports/figures/02b_stage2_5_20k_and_ebm/stage25_residual_deconfounded_calibration.png",
+  "stage25_residual_deconfounded_split_half": "../../reports/figures/02b_stage2_5_20k_and_ebm/stage25_residual_deconfounded_split_half.png",
+  "stage25_residual_deconfounded_top20_features": "../../reports/figures/02b_stage2_5_20k_and_ebm/stage25_residual_deconfounded_top20_features.png"
+}

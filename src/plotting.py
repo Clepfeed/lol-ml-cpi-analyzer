@@ -979,14 +979,25 @@ def plot_timeline_template(out_path: str | Path | None = None) -> Path:
 
 _SCALING_PANELS: list[tuple[str, str]] = [
     ("win_roc_auc", "Win ROC-AUC  ↑"),
+    ("adjacent_tier_auc", "Adjacent-tier AUC  ↑"),
     ("rank_spearman", "Rank Spearman ρ  ↑"),
     ("split_half_r", "Split-Half r  ↑"),
     ("teammate_corr", "Teammate corr (≈ 0 honest)"),
+    ("within_tier_teammate_corr", "Within-tier teammate corr (≈ 0 honest)"),
 ]
 
 
 def _scaling_family(row: Mapping[str, Any]) -> str:
     family = str(row.get("model_family") or "").strip().lower()
+    if family in {"stage25_logreg", "stage25_early_logreg"}:
+        return "stage25_logreg"
+    if family in {
+        "stage25_lightgbm",
+        "stage25_lgbm",
+        "stage25_early_lightgbm",
+        "stage25_early_lgbm",
+    }:
+        return "stage25_lightgbm"
     if family in {"logreg", "logistic", "logisticregression"}:
         return "logreg"
     if family in {"lightgbm", "lgbm"}:
@@ -1037,13 +1048,17 @@ def plot_scaling_curves(
     frame["_family"] = families
 
     family_labels = {
-        "logreg": "LogReg",
-        "lightgbm": "LightGBM",
+        "logreg": "LogReg (Stage 1 baseline)",
+        "lightgbm": "LightGBM (Stage 1 baseline)",
+        "stage25_logreg": "Stage 2.5 early-clean LogReg",
+        "stage25_lightgbm": "Stage 2.5 early-clean LightGBM",
         "cpi": "Benchmark #0 CPI",
     }
     family_colors = {
         "logreg": PRIMARY,
         "lightgbm": SECONDARY,
+        "stage25_logreg": VIOLET,
+        "stage25_lightgbm": DANGER,
         "cpi": ACCENT,
     }
     sub_text = subtitle or (
@@ -1053,7 +1068,7 @@ def plot_scaling_curves(
     )
 
     with _style_context():
-        fig, axes = plt.subplots(2, 2, figsize=(13.2, 9.0))
+        fig, axes = plt.subplots(2, 3, figsize=(19.2, 9.6))
         for ax, (metric, panel_title) in zip(axes.ravel(), _SCALING_PANELS):
             plotted_any = False
             if metric in frame.columns:
@@ -1078,7 +1093,12 @@ def plot_scaling_curves(
                 plotted_any = True
 
             # Models: order known families first, then any extras.
-            known_order = ["logreg", "lightgbm"]
+            known_order = [
+                "logreg",
+                "lightgbm",
+                "stage25_logreg",
+                "stage25_lightgbm",
+            ]
             extra_families = sorted(
                 set(frame["_family"].unique().tolist()) - set(known_order) - {"cpi"}
             )
@@ -1114,7 +1134,7 @@ def plot_scaling_curves(
                 )
                 plotted_any = True
 
-            if metric == "teammate_corr":
+            if metric in {"teammate_corr", "within_tier_teammate_corr"}:
                 ax.axhline(
                     0.0,
                     color=MUTED,
@@ -1144,7 +1164,7 @@ def plot_scaling_curves(
             ax.set_xlabel("n_train_matches")
             ax.set_ylabel(metric)
             ax.grid(axis="x", visible=False)
-            if plotted_any or metric == "teammate_corr":
+            if plotted_any or metric in {"teammate_corr", "within_tier_teammate_corr"}:
                 ax.legend(loc="best", fontsize=8.2)
 
         fig.suptitle(title, x=0.02, y=0.995, ha="left", fontsize=16, fontweight="bold", color=INK)

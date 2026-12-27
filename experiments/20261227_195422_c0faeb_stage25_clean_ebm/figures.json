@@ -1,0 +1,6 @@
+{
+  "stage25_clean_ebm_score_distribution": "../../reports/figures/02b_stage2_5_20k_and_ebm/stage25_clean_ebm_score_distribution.png",
+  "stage25_clean_ebm_calibration": "../../reports/figures/02b_stage2_5_20k_and_ebm/stage25_clean_ebm_calibration.png",
+  "stage25_clean_ebm_split_half": "../../reports/figures/02b_stage2_5_20k_and_ebm/stage25_clean_ebm_split_half.png",
+  "stage25_clean_ebm_top20_features": "../../reports/figures/02b_stage2_5_20k_and_ebm/stage25_clean_ebm_top20_features.png"
+}

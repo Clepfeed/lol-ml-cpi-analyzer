@@ -45,6 +45,7 @@ DEFAULT_DECONFOUNDER_NUMERIC: tuple[str, ...] = (
     "allies_gd15",
     "allies_kills_15",
     "duration_seconds",
+    "my_lane_support_balance_15_pct",
 )
 
 DML_CONFOUNDER_COLUMNS: tuple[str, ...] = (
@@ -83,6 +84,20 @@ CAUSAL_FACTORS: tuple[dict[str, Any], ...] = (
         "treatment_scale": 10.0,
         "unit": "per +10pp presence in team bounties",
         "subset": "has_team_bounties == True",
+    },
+    {
+        "factor": "hoarding_1400g_minutes_pct",
+        "treatment_col": "hoarding_1400g_minutes_pct",
+        "treatment_scale": 10.0,
+        "unit": "per +10pp minutes holding >=1400g",
+        "subset": None,
+    },
+    {
+        "factor": "my_lane_support_balance_15_pct",
+        "treatment_col": "my_lane_support_balance_15_pct",
+        "treatment_scale": 10.0,
+        "unit": "per +10pp my-lane support balance (ally - enemy)",
+        "subset": None,
     },
 )
 
@@ -491,12 +506,25 @@ def run_causal_audit(
         subset = spec.get("subset")
         work = train_frame
         if subset == "has_team_bounties == True":
-            if "has_team_bounties" in work.columns:
-                mask = pd.to_numeric(work["has_team_bounties"], errors="coerce").fillna(0) == 1
+            if "_team_bounties_present" in work.columns:
+                mask = (
+                    pd.to_numeric(
+                        work["_team_bounties_present"], errors="coerce"
+                    ).fillna(0)
+                    == 1
+                )
                 work = work.loc[mask]
-            if "team_bounties_presence_pct" in work.columns:
+            elif "has_team_bounties" in work.columns:
+                mask = (
+                    pd.to_numeric(work["has_team_bounties"], errors="coerce").fillna(0)
+                    == 1
+                )
+                work = work.loc[mask]
+            elif "team_bounties_presence_pct" in work.columns:
                 work = work.loc[
-                    pd.to_numeric(work["team_bounties_presence_pct"], errors="coerce").notna()
+                    pd.to_numeric(
+                        work["team_bounties_presence_pct"], errors="coerce"
+                    ).notna()
                 ]
         result = double_ml_robinson(
             work,
