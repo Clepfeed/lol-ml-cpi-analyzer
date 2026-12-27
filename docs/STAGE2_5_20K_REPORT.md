@@ -99,9 +99,17 @@
 
 ### 2.2. `player_rank_spearman` на stability (151 игрок / 4 259 строк, `>= 20` игр)
 
-Spearman среднего скора игрока за stability-игры vs его `tier_numeric`:
+> **Поправка Stage 2.6 (28.12.2026):** числа ниже были посчитаны с багом
+> выравнивания в `compute_player_rank_spearman` (`row_pos` подвыборки вместо
+> `row_index` полного фрейма). После исправления корректные значения:
+> `stage25_clean_logreg` 0.1476, `clean_lgbm` 0.1862, `early_logreg` 0.0958,
+> `early_lgbm` 0.1346, `residual_deconfounded` 0.2097, `clean_ebm` 0.1111,
+> **`dual_head_skill_impact` 0.8950** (role-adjusted 0.8911). Подробности —
+> `docs/STAGE2_6_REPORT.md`. История/диагностика сохранены ниже.
 
-| Модель | `player_rank_spearman` |
+Старая (ошибочная) таблица для истории:
+
+| Модель | `player_rank_spearman` (было, баг) |
 |---|---:|
 | `stage25_clean_logreg` | -0.0471 |
 | `stage25_clean_lgbm` | -0.0184 |
@@ -111,9 +119,9 @@ Spearman среднего скора игрока за stability-игры vs е�
 | `stage25_clean_ebm` | 0.0088 |
 | **`stage25_dual_head_skill_impact`** | **0.0736** |
 
-Значения положительные и растут к Dual-Head, но остаются скромными: на
-дистанции 20+ игр средний скор Skill Head всё ещё сильно зашумлён и
-смешивает роли/тиры; это отдельная цель для Stage 3–4.
+Значения в старой таблице были артефактом выравнивания, а не шумом Skill Head;
+после исправления ранжирование по тиру на stability-когорте сильное (0.8950 у
+Dual-Head).
 
 ### 2.3. Парето-подбор `alpha` в 2C на val (500 матчей)
 

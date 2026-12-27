@@ -20,6 +20,9 @@ from sklearn.inspection import permutation_importance
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from .role_features import ROLE_Z_BASE_COLUMNS, ROLE_Z_FEATURES
+from .timeline_features import TIMELINE_EARLY_FEATURES
+
 # ---------------------------------------------------------------------------
 # Rank / tier helpers (Iron=1 ... Challenger=10)
 # ---------------------------------------------------------------------------
@@ -512,6 +515,22 @@ SKILL_HEAD_NUMERIC: tuple[str, ...] = (
 SKILL_HEAD_CATEGORICAL: tuple[str, ...] = ("position",)
 SKILL_HEAD_FEATURES: tuple[str, ...] = (
     *SKILL_HEAD_NUMERIC,
+    *SKILL_HEAD_CATEGORICAL,
+)
+
+# Stage 2.6 Skill Head: Stage 2.5 execution features + strictly pre-15m
+# timeline pace/hoarding/roam features + role-centred (train-fitted) Z-scores
+# of key execution metrics so role offsets are not mistaken for skill.
+STAGE26_TIMELINE_NUMERIC: tuple[str, ...] = TIMELINE_EARLY_FEATURES
+STAGE26_ROLE_Z_BASE: tuple[str, ...] = ROLE_Z_BASE_COLUMNS
+STAGE26_ROLE_Z_NUMERIC: tuple[str, ...] = ROLE_Z_FEATURES
+STAGE26_SKILL_HEAD_NUMERIC: tuple[str, ...] = (
+    *SKILL_HEAD_NUMERIC,
+    *STAGE26_TIMELINE_NUMERIC,
+    *STAGE26_ROLE_Z_NUMERIC,
+)
+STAGE26_SKILL_HEAD_FEATURES: tuple[str, ...] = (
+    *STAGE26_SKILL_HEAD_NUMERIC,
     *SKILL_HEAD_CATEGORICAL,
 )
 

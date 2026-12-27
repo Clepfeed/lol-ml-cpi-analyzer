@@ -31,6 +31,7 @@ Validation Harness на 5 групп метрик, воспроизводимы�
 - [5 групп метрик](#5-групп-метрик)
 - [Результаты Stage 1 на реальных данных](#результаты-stage-1-на-реальных-данных)
 - [Stage 2 / 2.5 на полном 20k-снапшоте](#stage-2--25-на-полном-20k-снапшоте)
+- [Stage 2.6: диагностика, AFK-фильтр и ранние timeline-признаки](#stage-26-диагностика-afk-фильтр-и-ранние-timeline-признаки)
 - [Синтетическое демо (SYNTHETIC DEMO)](#синтетическое-демо-synthetic-demo)
 - [Графики](#графики)
 - [How to run](#how-to-run)
@@ -112,7 +113,7 @@ flowchart LR
 | 1 | **Win / калибровка** (test) | `win_roc_auc`, `win_logloss`, `win_brier` | Насколько `win_prob` предсказывает победу и откалибрована. Для CPI вероятность получается Platt-калибровкой, обученной только на train. |
 | 2 | **Rank Discrimination** (test) | `rank_spearman`, `adjacent_tier_auc` | Spearman среднего скора игрока с рангом `Iron=1 … Challenger=10` и средний попарный ROC-AUC для соседних тиров. |
 | 3 | **Split-Half Stability** | `split_half_r`, `split_half_spearman` | Корреляция средних скоров игрока на чётных и нечётных по хронологии играх когорты `stability`. |
-| 4 | **Teammate Independence** | `teammate_corr`, `within_tier_teammate_corr` | Корреляция скора игрока со средним скором его тиммейтов (без самого игрока). `within_tier_teammate_corr` дополнительно вычитает средний скор по `tier_label` (убирает общий тир матча) и показывает истинную независимость от силы команды в конкретном матче. В `details` также пишется `player_rank_spearman` — Spearman среднего скора игрока за stability-игры (`>=20`) с его `tier_numeric`. |
+| 4 | **Teammate Independence** | `teammate_corr`, `within_tier_teammate_corr` | Корреляция скора игрока со средним скором его тиммейтов (без самого игрока). `within_tier_teammate_corr` дополнительно вычитает средний скор по `tier_label` (убирает общий тир матча) и показывает истинную независимость от силы команды в конкретном матче. В `details` пишутся `player_rank_spearman` (Spearman среднего скора игрока за stability-игры `>=20` с его `tier_numeric`), `player_rank_spearman_by_role` / `player_rank_spearman_role_adjusted`, `player_rank_spearman_skill_head` и `player_rank_spearman_dual_head`, а также `test_no_afk` — метрики на test-срезе без матчей с `had_afk_teammate == True` хотя бы у одного игрока. |
 | 5 | **Teacher Fidelity** (Student) | `teacher_fidelity_r2`, `teacher_fidelity_spearman` | Насколько Student воспроизводит `teacher_score`. Для не-Student моделей — `—`. |
 
 Дополнительно фиксируются `timestamp`, `run_id`, `experiment_name`,
@@ -230,8 +231,10 @@ flowchart LR
 
 - **Skill Head** — ключевой результат по честности ранжирования:
   `within_tier_teammate_corr` падает с **0.7026 (raw) до 0.1276 (< 0.25)**
-  после вычитания среднего по тиру; `player_rank_spearman` на stability
-  (151 игрок) = 0.0736 у Dual-Head.
+  после вычитания среднего по тиру. Историческое `player_rank_spearman = 0.0736`
+  у Dual-Head было **багом выравнивания** в диагностике (см. Stage 2.6 ниже):
+  на том же артефакте Stage 2.5 корректное значение — **0.8950**
+  (role-adjusted 0.8911).
 - **2C alpha** выбран Парето-критерием на val: среди `alpha ∈
   {0.2..0.7}` с `val_win_roc_auc >= 0.78` максимум `val_rank_spearman`
   (tie-break min `|within_tier_teammate_corr|`) → **alpha_impact = 0.50**
@@ -249,6 +252,59 @@ flowchart LR
   leaky baseline AUC 0.985→0.990 с `teammate_corr` 0.95–0.97; ранний чистый
   LightGBM 0.933→0.945, Split-Half r 0.171→0.099 — scaling win-моделей
   насыщается и не лечит командную зависимость.
+
+---
+
+## Stage 2.6: диагностика, AFK-фильтр и ранние timeline-признаки
+
+**Дата:** 28.12.2026. **Отчёт:** [`docs/STAGE2_6_REPORT.md`](docs/STAGE2_6_REPORT.md);
+сводка: [`reports/stage2_6_summary.json`](reports/stage2_6_summary.json).
+Тот же замороженный `configs/pinned_eval_ids.json` (test 1 000 / val 500 /
+stability 3 408 матчей, 151 игрок), единый прогон
+`python 02c_stage2_6_skill_and_diag.py --data data\player_match.parquet --timeline data\timeline_frames.parquet`.
+
+**Что сделано:**
+
+- **Разгадка `player_rank_spearman = 0.0736`.** 151 stability-игрок
+  распределён по всем 10 тирам и 5 ролям; причина — баг выравнивания в
+  `compute_player_rank_spearman`: `df.index.isin(row_index).all()` для
+  подвыборки всегда `False`, и код брал `row_pos` (позицию внутри stability-
+  подвыборки) вместо меток `row_index` полного фрейма — ранги брались у чужих
+  строк. Баг исправлен; добавлены `player_rank_spearman_by_role`,
+  `player_rank_spearman_role_adjusted`, а также отдельные
+  `player_rank_spearman_skill_head` и `player_rank_spearman_dual_head` в
+  `details`. После исправления Stage 2.5 Dual-Head даёт **0.8950** (role-adjusted
+  0.8911, по ролям 0.843–0.954), а не 0.0736.
+- **AFK-фильтр train:** матчи, где хотя бы у одного игрока
+  `had_afk_teammate == True`, исключены из train по `match_id` (по умолчанию;
+  853 матча, train 14 497→13 644 / 144 970→136 440 строк). Test/val/stability
+  pinned ID не менялись; в `details["test_no_afk"]` считается чистый test-срез
+  (9 440 строк, исключено 56 AFK-матчей).
+- **Timeline-признаки строго минут `1..15`** (`src/timeline_features.py`):
+  `cs_at_5`, `cs_at_10`, `cs_at_15`, `xp_at_5/10/15`, `cs_diff_at_10/15`,
+  `xp_diff_at_10/15` против оппонента по роли,
+  `gold_hoarding_early_15_pct` (доля минут 5..15 с `current_gold >= 1300`),
+  `roam_entropy_15` / `roam_zone_changes_15` (+ SUP/JG-scoped версии). Минута 0
+  и кадры >15 отбрасываются до агрегации.
+- **Role Z-score по train** (`src/role_features.py`) для `cspm`,
+  `vision_per_m`, `wards_cleared_per_m`, `dpm`, `deaths_per_30m`,
+  `lane_minions_first_10m`.
+- **Техдолг:** убран `Pandas4Warning` в `update_leaderboard`; добавлен
+  smoke-тест CLI `--refresh-stability-pin` на синтетическом parquet;
+  синхронизированы `docs/EXPERIMENT_PLAN.md`, `docs/ANTI_LEAKAGE_RULES.md`.
+
+| Модель Stage 2.6 (test 1 000 матчей) | Win AUC | Rank ρ | Adj-Tier AUC | Split-Half r | Within-tier mate corr | Player rank ρ |
+|---|---:|---:|---:|---:|---:|---:|
+| `stage26_skill_baseline` (Stage 2.5 skill, AFK-clean train) | — | 0.7215 | 0.6049 | 0.9679 | 0.1308 | 0.9115 |
+| **`stage26_skill_enhanced`** (+timeline +role Z) | — | **0.7502** | **0.6129** | **0.9722** | **0.1267** | **0.9233** |
+| `stage26_dual_head_baseline` | 0.7863 | 0.5132 | 0.5602 | 0.8999 | 0.6062 | 0.8963 |
+| **`stage26_dual_head_enhanced`** | **0.7870** | **0.5317** | **0.5624** | **0.9108** | 0.6204 | **0.9103** |
+
+Enhanced Skill Head: `rank_spearman` +0.029, `player_rank_spearman` +0.012,
+`split_half_r` 0.9722, `within_tier_teammate_corr` 0.1267 (< 0.25);
+`test_no_afk` — `rank_spearman` 0.7455, `within_tier` 0.1156. Топ новых
+признаков по gain: `cs_at_15`, `wards_cleared_per_m_role_z`, `roam_entropy_15`,
+`cs_diff_at_15`, `cspm_role_z`.
 
 ---
 
@@ -337,6 +393,9 @@ python -m src.splits --data path/to/player_match.parquet --refresh-stability-pin
 # Stage 2.5 на 20k: clean/early-clean, residual xG, Dual-Head, EBM, TreeSHAP, Double ML
 python 02b_stage2_5_20k_and_ebm.py --data path/to/player_match.parquet
 
+# Stage 2.6: диагностика, AFK-фильтр, timeline 1..15 + role Z-score
+python 02c_stage2_6_skill_and_diag.py --data path/to/player_match.parquet --timeline path/to/timeline_frames.parquet
+
 # Scaling study (20k: baseline + Stage 2.5 early-clean + CPI reference)
 python run_scaling_study.py --data path/to/player_match.parquet --dataset-tag snap_20k --steps 500 1000 2500 5000 10000 14000
 
@@ -409,6 +468,7 @@ lol-ml-cpi-analyzer/
 │   ├── STAGE1_REAL_BASELINE_REPORT.md # полный отчёт Stage 1 (5.5k)
 │   ├── STAGE2_CLEAN_SKILL_REPORT.md   # отчёт Stage 2 (5.5k)
 │   ├── STAGE2_5_20K_REPORT.md         # полный отчёт Stage 2.5 (20k, EBM/TreeSHAP/DML/scaling)
+│   ├── STAGE2_6_REPORT.md             # отчёт Stage 2.6: 0.0736→0.8950, AFK, timeline 1..15, role Z
 │   ├── EXPERIMENT_PLAN.md             # Stage 1 → Stage 4 с критериями выхода
 │   ├── EXPERIMENTS_LOG.md             # журнал запусков
 │   ├── ANTI_LEAKAGE_RULES.md          # group split и запрещённые признаки
@@ -430,6 +490,8 @@ lol-ml-cpi-analyzer/
 │   ├── data.py                        # поиск parquet, adapt_schema, demo
 │   ├── splits.py                      # GroupShuffleSplit / StratifiedGroupKFold / pinned
 │   ├── features.py                    # anti-leakage, препроцессинг, importance
+│   ├── timeline_features.py           # ранние timeline-признаки строго минут 1..15
+│   ├── role_features.py               # role Z-score ключевых метрик (fit только train)
 │   ├── evaluator.py                   # Validation Harness: 5 групп метрик + leaderboard
 │   ├── plotting.py                    # все графики (matplotlib, Agg)
 │   ├── tracker.py                     # experiments/ + docs/EXPERIMENTS_LOG.md
@@ -441,6 +503,7 @@ lol-ml-cpi-analyzer/
 ├── 01_baseline_logreg_lgbm.py         # чистый скрипт эксперимента 01
 ├── 02_stage2_clean_and_skill.py       # Stage 2 на 5.5k
 ├── 02b_stage2_5_20k_and_ebm.py        # Stage 2.5 на 20k: EBM/TreeSHAP/early-clean/DML
+├── 02c_stage2_6_skill_and_diag.py     # Stage 2.6: timeline 1..15, role Z, AFK-фильтр, диагностика
 ├── requirements.txt
 └── LICENSE
 ```
@@ -463,6 +526,13 @@ lol-ml-cpi-analyzer/
   метрики `within_tier_teammate_corr` и `player_rank_spearman` в harness.
   Отчёты: [`docs/STAGE2_CLEAN_SKILL_REPORT.md`](docs/STAGE2_CLEAN_SKILL_REPORT.md)
   и [`docs/STAGE2_5_20K_REPORT.md`](docs/STAGE2_5_20K_REPORT.md).
+- [x] **Stage 2.6 — Диагностика, AFK-фильтр и ранние timeline-признаки (сделан).**
+  Исправлен баг выравнивания `player_rank_spearman` (0.0736 → 0.8950 на
+  артефакте Stage 2.5), добавлены by-role/role-adjusted и head-level
+  диагностики, `test_no_afk`, фильтр AFK-матчей из train, timeline-признаки
+  строго минут 1..15 и role Z-score по train; enhanced Skill Head
+  `rank_spearman = 0.7502`, `split_half_r = 0.9722`, `player_rank_spearman =
+  0.9233`. Отчёт: [`docs/STAGE2_6_REPORT.md`](docs/STAGE2_6_REPORT.md).
 - [ ] **Stage 3 — Sequence / Timeline / Graph.**
   Deep-VAEP, Set-Transformer и GATv2 на таймлайнах и взаимодействиях игроков;
   Eval Bar вероятности победы по минутам и Student-дистилляция с метриками
@@ -490,6 +560,7 @@ lol-ml-cpi-analyzer/
 - [`docs/STAGE1_REAL_BASELINE_REPORT.md`](docs/STAGE1_REAL_BASELINE_REPORT.md) — реальный Stage 1 (5.5k): снимок, сплиты, метрики, scaling study, ограничения.
 - [`docs/STAGE2_CLEAN_SKILL_REPORT.md`](docs/STAGE2_CLEAN_SKILL_REPORT.md) — Stage 2 на 5.5k: clean features, residual xG, Dual-Head, Double ML.
 - [`docs/STAGE2_5_20K_REPORT.md`](docs/STAGE2_5_20K_REPORT.md) — Stage 2.5 на 20k: 151 stability-игрок, early-clean, EBM, TreeSHAP, Double ML, scaling.
+- [`docs/STAGE2_6_REPORT.md`](docs/STAGE2_6_REPORT.md) — Stage 2.6: разгадка `0.0736`, AFK-фильтр, timeline 1..15 + role Z, метрики Skill/Dual-Head.
 - [`docs/EXPERIMENT_PLAN.md`](docs/EXPERIMENT_PLAN.md) — план Stage 1 → Stage 4 и критерии выхода.
 - [`docs/EXPERIMENTS_LOG.md`](docs/EXPERIMENTS_LOG.md) — журнал всех запусков (включая исторические `SYNTHETIC DEMO`).
 - [`docs/ANTI_LEAKAGE_RULES.md`](docs/ANTI_LEAKAGE_RULES.md) — почему split по `match_id` и какие признаки запрещены.

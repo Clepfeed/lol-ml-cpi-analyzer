@@ -5,9 +5,18 @@
 > модель начинает предсказывать `win`/`rank`, а не индивидуальное мастерство.
 
 Правила зашиты в код: `src/features.py` (`LEAKY_COLUMNS`, `is_leaky_column`,
-`select_feature_columns`, `assert_no_leaky_columns`) и `src/splits.py`
-(`make_group_splits`, `assert_group_disjoint`, `make_stability_eval`).
-Тесты: `tests/test_features.py`, `tests/test_splits.py`.
+`select_feature_columns`, `assert_no_leaky_columns`), `src/splits.py`
+(`make_group_splits`, `assert_group_disjoint`, `make_stability_eval`,
+`make_pinned_splits`) и `src/timeline_features.py` (жёсткий фильтр минут
+`1..15` для ранних timeline-признаков).
+Тесты: `tests/test_features.py`, `tests/test_splits.py`,
+`tests/test_stage26_features.py`, `tests/test_evaluator.py`.
+
+**Статус этапов:** Stage 1 (5.5k baseline), Stage 2 (5.5k clean+skill),
+Stage 2.5 (20k EBM/TreeSHAP/DML/scaling) и Stage 2.6 (ранние timeline-признаки
+`1..15`, role Z-score, AFK-фильтр train и диагностика) выполнены; реальные
+результаты Stage 2.5/2.6 — в `README.md`, `docs/STAGE2_5_20K_REPORT.md`,
+`docs/STAGE2_6_REPORT.md` и `reports/stage2_*/summary.json`.
 
 ---
 
@@ -74,6 +83,20 @@ assert_group_disjoint(split, df, group_col="match_id")
   но помни, что они известны только постфактум; для win-модели это допустимо.
 - Командные доли (`team_damage_pct`, `team_gold_pct`) — допустимы, но они
   усиливают `teammate_corr`; следи за метрикой независимости от тиммейтов.
+- **Ранние timeline-признаки строго из минут `1..15`** (`timeline_frames.parquet`):
+  `cs_at_5`, `cs_at_10`, `xp_at_10`, `xp_diff_at_15` (против оппонента по роли),
+  `gold_hoarding_early_15_pct` (доля минут 5..15 с `current_gold >= 1300`),
+  `roam_entropy_15` / `roam_zone_changes_15`. Минута 0 и все кадры `minute > 15`
+  отбрасываются до агрегации (`src/timeline_features.py`); пост-15 кадры —
+  запрещённый источник для раннего Skill Head.
+- **Role Z-score** ключевых execution-метрик (`cspm`, `vision_per_m`,
+  `wards_cleared_per_m`, `dpm`, `deaths_per_30m`, `lane_minions_first_10m`)
+  считается по средним/std **только train** (`src/role_features.py`,
+  `train_mask`); val/test/stability не участвуют в оценке mean/std.
+- **`had_afk_teammate`** не является признаком модели. Это только служебный
+  флаг: в Stage 2.6 матчи, где хотя бы у одного игрока он `True`, исключаются
+  из `train` (по `match_id`), а в `details["test_no_afk"]` отдельно считается
+  чистый срез test без таких матчей. Test/val/stability pinned ID не меняются.
 
 Проверка перед добавлением фичи:
 
@@ -94,21 +117,46 @@ assert not find_leaky_columns(cols)
 2. **Rank Discrimination** (`rank_spearman`, `adjacent_tier_auc`) считается на
    test: средний скор игрока vs его ранг (Iron=1 … Challenger=10), плюс
    попарное различение соседних тиров.
-3. **Split-Half Stability** — только на когорте `stability` (игроки с
-   `>= 25` матчами). Матчи каждого игрока сортируются хронологически и делятся
-   на чётные/нечётные; корреляция средних скора между половинами. **Для ML-моделей
-   скоры для stability считаются строго out-of-sample: match-grouped K-fold
-   out-of-fold предсказания по всей когорте (`src/stability.py::compute_oof_predictions`,
-   preprocessor и модель обучаются заново на каждом фолде только на train-матчах
-   фолда). Нельзя брать in-sample train-скоры или только 20% test-подвыборку.**
+3. **Split-Half Stability** — только на когорте `stability` (в замороженном
+   20k-экзамене — игроки с `>= 20` матчами в когорте: 151 игрок / 3 408 матчей;
+   вся когорта `stability` изолирована от train). Матчи каждого игрока
+   сортируются хронологически и делятся на чётные/нечётные; корреляция средних
+   скора между половинами. **Для ML-моделей скоры для stability считаются
+   строго out-of-sample: либо match-grouped K-fold out-of-fold предсказания
+   (`src/stability.py::compute_oof_predictions`, preprocessor и модель обучаются
+   заново на каждом фолде только на train-матчах фолда), либо финальная модель,
+   обученная только на train, применённая к отложенным stability-матчам.
+   Нельзя брать in-sample train-скоры или только 20% test-подвыборку.**
    Для детерминированного CPI (без обучения) допустима вся когорта.
 4. **Teammate Independence** — корреляция твоего скора со средним скором 4
    тиммейтов (исключая себя). Чем ближе к `0`, тем меньше модель зависит от
    команды. Высокий `|teammate_corr|` — красный флаг: модель ранжирует команду,
-   а не игрока.
-5. **Teacher Fidelity** (`teacher_fidelity_r2`, `teacher_fidelity_spearman`) —
+   а не игрока. В Stage 2.5 добавлена **`within_tier_teammate_corr`**: из скора
+   вычитается среднее по `tier_label` (общий тир матча), затем считается та же
+   leave-self-out корреляция. Реальные результаты Stage 2.5 (test 1000 матчей):
+   Dual-Head `rank_spearman = 0.5114`, `adjacent_tier_auc = 0.5601`,
+   `split_half_r = 0.8984`, `teammate_corr = 0.7351`,
+   `within_tier_teammate_corr = 0.6036` (общий исход матча у тиммейтов);
+   **Skill Head** после tier-demeaning — **0.1276 (< 0.25)**, а его
+   `within_tier_teammate_corr` до вычитания тира была 0.7026. У win-моделей
+   `within_tier` остаётся высокой, потому что победа/поражение общие на команду.
+5. **Player rank on stability** (`details["player_rank_spearman"]`) — Spearman
+   среднего скора игрока за stability-игры против `tier_numeric` на тех же
+   151 игроках; дополнительно пишутся `player_rank_spearman_by_role` (по
+   доминирующей роли игрока) и `player_rank_spearman_role_adjusted` (после
+   вычитания среднего по роли). В Stage 2.5 из-за бага выравнивания
+   (`df.index.isin(row_index).all()` падал в `row_pos` подвыборки) печаталось
+   `0.0736`; после исправления в Stage 2.6 корректное значение для того же
+   артефакта Stage 2.5 — **0.8950** (role-adjusted 0.8911). Для ML-моделей
+   выравнивание идёт по `row_index` (метки строк исходного фрейма), а не по
+   `row_pos` отфильтрованной когорты.
+6. **Teacher Fidelity** (`teacher_fidelity_r2`, `teacher_fidelity_spearman`) —
    только для Student-моделей при дистилляции; для остальных моделей колонки
    пустые.
+7. **Clean test slice `test_no_afk`** — в `details` каждой оценки есть метрики
+   на test-строках, из которых удалены все матчи с `had_afk_teammate == True`
+   хотя бы у одного из 10 игроков (по `match_id`). Основные метрики лидерборда
+   остаются на полном замороженном test.
 
 ### Красные флаги
 
@@ -124,11 +172,13 @@ assert not find_leaky_columns(cols)
 
 ## 4. Чек-лист нового эксперимента
 
-- [ ] Сплит получен через `make_group_splits` / `make_group_kfold` (seed в конфиге).
-- [ ] `assert_group_disjoint(split, df)` проходит.
+- [ ] Сплит получен через `make_group_splits` / `make_group_kfold` / `make_pinned_splits` (seed в конфиге).
+- [ ] `assert_group_disjoint(split, df)` / `assert_pinned_disjoint(split, df)` проходит.
 - [ ] Признаки выбираются через `select_feature_columns` (или проверены `assert_no_leaky_columns`).
-- [ ] Калибровка/скейлинг/энкодеры обучаются только на train внутри `Pipeline`.
+- [ ] Калибровка/скейлинг/энкодеры/role Z-score обучаются только на train внутри `Pipeline` / по `train_mask`.
+- [ ] Timeline-признаки используют только минуты `1..15` (нет кадров `minute > 15` и минуты 0).
+- [ ] AFK-матчи исключены из train по `match_id` (если применимо); `had_afk_teammate` не входит в X.
 - [ ] Test не использовался для выбора гиперпараметров или калибровки.
-- [ ] Оценка идёт через `ValidationHarness` / `evaluate_predictions`.
+- [ ] Оценка идёт через `ValidationHarness` / `evaluate_predictions`; проверены `details["test_no_afk"]` и `player_rank_spearman_by_role`.
 - [ ] Запуск сохранён трекером (`experiments/...`, строка в `docs/EXPERIMENTS_LOG.md`).
 - [ ] Метрики добавлены в `reports/leaderboard.csv` и проверены пять групп метрик.

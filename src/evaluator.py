@@ -160,6 +160,22 @@ def _resolve_column(
     return next((c for c in candidates if c in df.columns), None)
 
 
+def _coerce_bool_series(series: pd.Series) -> pd.Series:
+    """Coerce bool / 0-1 / 'true'/'false' values to a boolean Series."""
+    if pd.api.types.is_bool_dtype(series):
+        return series.fillna(False).astype(bool)
+    non_null = series.dropna()
+    if len(non_null) and non_null.map(
+        lambda v: isinstance(v, (bool, np.bool_))
+    ).all():
+        return series.map({True: True, False: False}).fillna(False).astype(bool)
+    numeric = pd.to_numeric(series, errors="coerce")
+    if numeric.notna().any():
+        return numeric.fillna(0).ne(0)
+    text = series.astype("string").str.strip().str.lower()
+    return text.isin(["true", "1", "yes", "y", "t"]).fillna(False).astype(bool)
+
+
 def _pearson(x: np.ndarray, y: np.ndarray) -> float | None:
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
@@ -689,12 +705,23 @@ def compute_player_rank_spearman(
     games; averages the player's score across all their stability games and
     correlates it with the player's numeric tier (1..10).  Returned in
     ``details`` (not a leaderboard column) as a long-run rank-quality check.
+
+    Also reports ``by_role`` (Spearman within each dominant player role) and
+    ``role_adjusted`` (Spearman after subtracting the role mean from both the
+    player's mean score and the player's rank), so role-level score offsets do
+    not masquerade as rank discrimination.
     """
     details: dict[str, Any] = {
         "n_players": 0,
         "n_rows": 0,
         "rank_col": None,
         "reason": None,
+        "rank_alignment": None,
+        "role_col": None,
+        "by_role": {},
+        "by_role_n_players": {},
+        "role_adjusted": None,
+        "role_stratified_mean": None,
     }
     if stability_split is None or stability_split.rows.empty:
         details["reason"] = "no_stability_rows"
@@ -720,9 +747,16 @@ def compute_player_rank_spearman(
     ranks = pd.Series(np.asarray(ranks, dtype=float), index=df.index)
 
     row_index = rows["row_index"].to_numpy()
+    # Label alignment is the primary contract: row_index are labels in ``df``.
+    # The old check ``df.index.isin(row_index).all()`` asked the wrong question
+    # (whether ALL frame labels were in the cohort) and silently fell back to
+    # ``row_pos`` for subset stability cohorts, mixing unrelated rows' ranks.
+    labels_present = bool(
+        row_index.size and pd.Index(row_index).isin(df.index).all()
+    )
     if isinstance(stability_scores, pd.Series):
         s = stability_scores
-        if row_index.size and np.isin(row_index, s.index.to_numpy()).all():
+        if row_index.size and pd.Index(row_index).isin(s.index).all():
             score_aligned = pd.to_numeric(
                 s.reindex(row_index), errors="coerce"
             ).to_numpy(dtype=float)
@@ -743,22 +777,49 @@ def compute_player_rank_spearman(
         else:
             score_aligned = np.full(len(rows), np.nan, dtype=float)
 
-    if row_index.size and df.index.isin(row_index).all():
+    if labels_present:
         rank_aligned = ranks.reindex(row_index).to_numpy(dtype=float)
+        details["rank_alignment"] = "row_index_labels"
     elif "row_pos" in rows.columns:
-        rank_aligned = ranks.to_numpy(dtype=float)[
-            rows["row_pos"].to_numpy(dtype=int)
-        ]
+        row_pos = rows["row_pos"].to_numpy(dtype=int)
+        if row_pos.size and (row_pos >= 0).all() and (row_pos < len(ranks)).all():
+            rank_aligned = ranks.to_numpy(dtype=float)[row_pos]
+            details["rank_alignment"] = "row_pos"
+        else:
+            rank_aligned = np.full(len(rows), np.nan, dtype=float)
+            details["rank_alignment"] = "row_pos_out_of_range"
     else:
         rank_aligned = np.full(len(rows), np.nan, dtype=float)
+        details["rank_alignment"] = "none"
 
-    work = pd.DataFrame(
-        {
-            "player": rows["player_id"].to_numpy(),
-            "score": score_aligned,
-            "rank": rank_aligned,
-        }
+    role_col = next(
+        (c for c in ("position", "role", "team_position") if c in df.columns), None
     )
+    details["role_col"] = role_col
+    role_aligned: np.ndarray | None = None
+    if role_col is not None:
+        roles = (
+            df[role_col]
+            .astype("string")
+            .str.strip()
+            .str.upper()
+            .fillna("__MISSING__")
+        )
+        if labels_present:
+            role_aligned = roles.reindex(row_index).to_numpy(dtype=object)
+        elif details["rank_alignment"] == "row_pos":
+            role_aligned = roles.to_numpy(dtype=object)[
+                rows["row_pos"].to_numpy(dtype=int)
+            ]
+
+    work_data: dict[str, Any] = {
+        "player": rows["player_id"].to_numpy(),
+        "score": score_aligned,
+        "rank": rank_aligned,
+    }
+    if role_aligned is not None:
+        work_data["role"] = role_aligned
+    work = pd.DataFrame(work_data)
     work = work[
         work["player"].notna()
         & np.isfinite(work["score"].to_numpy(dtype=float))
@@ -768,11 +829,17 @@ def compute_player_rank_spearman(
     if work.empty:
         details["reason"] = "no_valid_stability_rows"
         return None, details
-    per_player = work.groupby("player", sort=False).agg(
-        mean_score=("score", "mean"),
-        rank=("rank", "median"),
-        n_games=("score", "size"),
-    )
+    agg: dict[str, Any] = {
+        "mean_score": ("score", "mean"),
+        "rank": ("rank", "median"),
+        "n_games": ("score", "size"),
+    }
+    if "role" in work.columns:
+        agg["role"] = (
+            "role",
+            lambda values: values.mode().iloc[0] if not values.mode().empty else "__MISSING__",
+        )
+    per_player = work.groupby("player", sort=False).agg(**agg)
     details["n_players"] = int(len(per_player))
     if len(per_player) < 3:
         details["reason"] = "fewer_than_3_players"
@@ -783,6 +850,32 @@ def compute_player_rank_spearman(
     )
     if value is None:
         details["reason"] = "constant_player_scores_or_ranks"
+    if "role" in per_player.columns:
+        by_role: dict[str, float] = {}
+        by_role_n: dict[str, int] = {}
+        for role_value, group in per_player.groupby("role", sort=False):
+            by_role_n[str(role_value)] = int(len(group))
+            if len(group) < 3:
+                continue
+            role_rho = _spearman(
+                group["mean_score"].to_numpy(dtype=float),
+                group["rank"].to_numpy(dtype=float),
+            )
+            if role_rho is not None:
+                by_role[str(role_value)] = role_rho
+        details["by_role"] = by_role
+        details["by_role_n_players"] = by_role_n
+        if len(by_role) >= 2:
+            details["role_stratified_mean"] = _to_float_or_none(
+                float(np.mean(list(by_role.values())))
+            )
+        if per_player["role"].nunique(dropna=True) >= 2:
+            role_score_mean = per_player.groupby("role")["mean_score"].transform("mean")
+            role_rank_mean = per_player.groupby("role")["rank"].transform("mean")
+            details["role_adjusted"] = _spearman(
+                (per_player["mean_score"] - role_score_mean).to_numpy(dtype=float),
+                (per_player["rank"] - role_rank_mean).to_numpy(dtype=float),
+            )
     return _to_float_or_none(value), details
 
 
@@ -1044,6 +1137,10 @@ def evaluate_predictions(
     )
     details["player_rank_spearman"] = player_rank_rho
     details["player_rank_spearman_details"] = player_rank_details
+    details["player_rank_spearman_by_role"] = player_rank_details.get("by_role", {})
+    details["player_rank_spearman_role_adjusted"] = player_rank_details.get(
+        "role_adjusted"
+    )
 
     # 4. Teammate independence --------------------------------------------
     mate_seed = int(teammate_seed if teammate_seed is not None else eval_seed)
@@ -1078,6 +1175,91 @@ def evaluate_predictions(
         )
     else:
         details["fidelity_reason"] = "no_teacher_scores"
+
+    # 6. Clean test slice: drop every match where ANY player had an AFK
+    #    teammate (``had_afk_teammate == True`` by match_id).  Reported in
+    #    details only; leaderboard metrics stay on the full frozen test set.
+    test_no_afk: dict[str, Any] = {
+        "available": False,
+        "reason": "missing_had_afk_teammate_column",
+        "metrics": {},
+    }
+    if "had_afk_teammate" in eval_df.columns and match_name is not None:
+        afk_flags = _coerce_bool_series(eval_df["had_afk_teammate"])
+        match_values = eval_df[match_name]
+        flags_frame = pd.DataFrame(
+            {
+                "match": match_values.to_numpy(),
+                "afk": afk_flags.to_numpy(),
+            }
+        )
+        match_has_afk = (
+            flags_frame.groupby("match", sort=False)["afk"]
+            .transform("any")
+            .to_numpy(dtype=bool)
+        )
+        clean_mask = (~match_has_afk) & match_values.notna().to_numpy()
+        n_excluded_rows = int((~clean_mask).sum())
+        excluded_matches = (
+            int(match_values.loc[~clean_mask].nunique()) if n_excluded_rows else 0
+        )
+        clean_eval = eval_df.loc[clean_mask]
+        test_no_afk = {
+            "available": True,
+            "reason": None,
+            "n_rows": int(len(clean_eval)),
+            "n_matches": int(match_values.loc[clean_mask].nunique())
+            if len(clean_eval)
+            else 0,
+            "n_excluded_rows": n_excluded_rows,
+            "n_excluded_matches": excluded_matches,
+            "metrics": {},
+        }
+        if len(clean_eval) >= 3:
+            clean_metrics: dict[str, float | None] = {}
+            clean_scores = score_series.loc[clean_eval.index]
+            if win_name is not None and win_prob_series is not None:
+                clean_metrics.update(
+                    compute_win_metrics(
+                        clean_eval[win_name].to_numpy(),
+                        win_prob_series.loc[clean_eval.index].to_numpy(),
+                    )
+                )
+            clean_rank, clean_rank_details = compute_rank_metrics(
+                clean_eval,
+                clean_scores,
+                rank_col=rank_col,
+                player_col=player_name,
+            )
+            clean_metrics.update(clean_rank)
+            clean_mate, _ = compute_teammate_corr(
+                clean_eval,
+                clean_scores,
+                match_col=match_name,
+                team_col=team_name,
+                n_teammates=n_teammates,
+                seed=mate_seed,
+            )
+            clean_within, _ = compute_within_tier_teammate_corr(
+                clean_eval,
+                clean_scores,
+                tier_col=tier_col,
+                match_col=match_name,
+                team_col=team_name,
+                n_teammates=n_teammates,
+                seed=mate_seed,
+            )
+            clean_metrics["teammate_corr"] = clean_mate
+            clean_metrics["within_tier_teammate_corr"] = clean_within
+            test_no_afk["metrics"] = {
+                key: _to_float_or_none(val) for key, val in clean_metrics.items()
+            }
+            test_no_afk["rank"] = clean_rank_details
+        elif len(clean_eval) == 0:
+            test_no_afk["reason"] = "no_clean_rows"
+        else:
+            test_no_afk["reason"] = "fewer_than_3_clean_rows"
+    details["test_no_afk"] = test_no_afk
 
     # Normalise metric values (NaN/inf -> None)
     metrics = {key: _to_float_or_none(metrics.get(key)) for key in ALL_METRICS}
@@ -1186,7 +1368,10 @@ def update_leaderboard(
             # logged both as 00_cpi_benchmark and as a scaling-study reference);
             # only upsert rows of the same experiment.
             if "experiment_name" in filtered.columns and "experiment_name" in new_row.columns:
-                replace_mask &= filtered["experiment_name"].fillna("").astype(str) == str(
+                existing_experiment = (
+                    filtered["experiment_name"].astype("string").fillna("").astype(str)
+                )
+                replace_mask &= existing_experiment == str(
                     new_row["experiment_name"].iloc[0] or ""
                 )
             # Real-data runs share model_name with the synthetic demo rows
@@ -1194,7 +1379,9 @@ def update_leaderboard(
             # a real-data run: only rows from the same kind of source (demo vs
             # real) are upserted.
             if "data_source" in filtered.columns and "data_source" in new_row.columns:
-                existing_source = filtered["data_source"].fillna("").astype(str)
+                existing_source = (
+                    filtered["data_source"].astype("string").fillna("").astype(str)
+                )
                 new_source = str(new_row["data_source"].iloc[0] or "")
                 existing_demo = existing_source.str.contains(
                     "SYNTHETIC DEMO", case=False, regex=False

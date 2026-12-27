@@ -336,3 +336,48 @@ def test_refresh_stability_pin_updates_only_stability_block(tmp_path):
     assert train_matches.isdisjoint(
         set(df.loc[df["cohort"] == "stability", "match_id"])
     )
+
+
+def test_refresh_stability_pin_cli_smoke_on_synthetic_data(tmp_path):
+    """CI smoke: `python -m src.splits --refresh-stability-pin` on parquet."""
+    from src.splits import (
+        load_pinned_eval_ids,
+        main as splits_main,
+        save_pinned_eval_ids,
+    )
+
+    df = _pinned_fixture_frame()
+    data_path = tmp_path / "synthetic_player_match.parquet"
+    pinned_path = tmp_path / "pinned_eval_ids.json"
+    df.to_parquet(data_path, index=False)
+
+    common_args = [
+        "--data",
+        str(data_path),
+        "--pinned-path",
+        str(pinned_path),
+        "--test-matches",
+        "20",
+        "--val-matches",
+        "10",
+        "--min-train-matches",
+        "20",
+        "--quiet",
+    ]
+    assert splits_main(common_args) == 0
+    initial = load_pinned_eval_ids(pinned_path)
+    assert initial is not None
+    frozen_test = list(initial["test_match_ids"])
+    frozen_val = list(initial["val_match_ids"])
+    assert len(initial["stability_match_ids"]) == 600
+
+    stale = dict(initial)
+    stale["stability_match_ids"] = list(initial["stability_match_ids"][:50])
+    save_pinned_eval_ids(stale, pinned_path)
+
+    assert splits_main(common_args + ["--refresh-stability-pin"]) == 0
+    refreshed = load_pinned_eval_ids(pinned_path)
+    assert refreshed["test_match_ids"] == frozen_test
+    assert refreshed["val_match_ids"] == frozen_val
+    assert len(refreshed["stability_match_ids"]) == 600
+    assert refreshed.get("stability_refreshed_at")

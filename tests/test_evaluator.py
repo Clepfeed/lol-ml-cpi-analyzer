@@ -383,6 +383,112 @@ def test_player_rank_spearman_reported_in_details():
     assert result.metrics["within_tier_teammate_corr"] is not None
 
 
+def test_player_rank_spearman_alignment_uses_row_index_for_subset_split():
+    """Regression for the 0.0736 bug: pinned stability row_pos is subset-local.
+
+    A stability split built on a filtered sub-frame has original ``row_index``
+    labels (e.g. 100..) and subset-local ``row_pos`` (0..).  Ranking must align
+    by ``row_index`` labels against the full frame, not by ``row_pos``.
+    """
+    from src.evaluator import compute_player_rank_spearman
+
+    base = _full_eval_frame(n_players=40, n_games=26)
+    padding = base.iloc[:100].copy()
+    padding["match_id"] = "PAD_" + padding["match_id"]
+    padding["player_id"] = "PAD_" + padding["player_id"]
+    padding["win"] = 0
+    full_df = pd.concat([padding, base], ignore_index=True)
+    subset = full_df.iloc[len(padding) :].copy()
+    # Positions make role diagnostics available.
+    roles = ["TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT"]
+    full_df["position"] = [
+        roles[int(str(pid)[-3:]) % 5] if not str(pid).startswith("PAD_") else "MID"
+        for pid in full_df["player_id"]
+    ]
+    subset["position"] = full_df.iloc[len(padding) :]["position"].to_numpy()
+    split = make_stability_eval(subset, min_matches=25)
+    assert len(split.rows) > 0
+    assert not np.array_equal(
+        split.rows["row_index"].to_numpy(), split.rows["row_pos"].to_numpy()
+    )
+    rng = np.random.default_rng(13)
+    score_full = pd.Series(
+        full_df["player_rank"] * 5.0 + rng.normal(0, 1.0, size=len(full_df)),
+        index=full_df.index,
+        dtype=float,
+    )
+    rho, details = compute_player_rank_spearman(
+        split, score_full, full_df, rank_col="player_rank", player_col="player_id"
+    )
+    assert details["rank_alignment"] == "row_index_labels"
+    assert rho is not None and rho > 0.9
+    assert set(details["by_role"]) >= {"TOP", "MID", "SUPPORT"}
+    assert details["role_adjusted"] is not None and details["role_adjusted"] > 0.8
+
+
+def test_evaluate_predictions_test_no_afk_slice_and_role_details():
+    df = _full_eval_frame(n_players=60, n_games=26)
+    roles = ["TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT"]
+    df["position"] = [
+        roles[int(str(pid)[-3:]) % 5] for pid in df["player_id"]
+    ]
+    df["had_afk_teammate"] = False
+    # One AFK-flagged match: all 10 players of that match are excluded by match_id.
+    afk_match = df["match_id"].iloc[0]
+    df.loc[df["match_id"] == afk_match, "had_afk_teammate"] = True
+    split = make_stability_eval(df, min_matches=25)
+    rng = np.random.default_rng(17)
+    score = df["player_rank"] * 5.0 + rng.normal(0, 1.0, size=len(df))
+    # Deliberately corrupt scores inside the AFK match.
+    score.loc[df["match_id"] == afk_match] = -1000.0
+    eval_df = df.copy()
+    eval_df["score"] = score
+    eval_df["win_prob"] = np.clip(0.5 + (df["win"] - 0.5) * 0.3, 0.01, 0.99)
+    result = evaluate_predictions(
+        "afk_slice_check",
+        eval_df,
+        scores=eval_df["score"],
+        win_prob=eval_df["win_prob"],
+        stability_split=split,
+        stability_min_matches=25,
+    )
+    details = result.details
+    clean = details["test_no_afk"]
+    assert clean["available"] is True
+    assert clean["n_excluded_matches"] == 1
+    assert clean["n_excluded_rows"] == 10
+    assert clean["n_rows"] == len(eval_df) - 10
+    assert clean["metrics"]["rank_spearman"] > result.metrics["rank_spearman"]
+    assert clean["metrics"]["rank_spearman"] > 0.8
+    assert clean["metrics"]["teammate_corr"] is not None
+    assert "player_rank_spearman_by_role" in details
+    assert isinstance(details["player_rank_spearman_by_role"], dict)
+    assert details["player_rank_spearman_role_adjusted"] is not None
+    # Missing AFK column -> explicit unavailable reason, no crash.
+    no_afk = eval_df.drop(columns=["had_afk_teammate"])
+    res_missing = evaluate_predictions("no_afk_col", no_afk, scores=no_afk["score"])
+    assert res_missing.details["test_no_afk"]["available"] is False
+    assert res_missing.details["test_no_afk"]["reason"] == "missing_had_afk_teammate_column"
+
+
+def test_update_leaderboard_emits_no_pandas4_fillna_warning(tmp_path):
+    import warnings
+
+    path = tmp_path / "reports" / "leaderboard.csv"
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        update_leaderboard(
+            {"model_name": "m1", "experiment_name": "e1", **_sample_metrics(0.8, 0.3)},
+            path,
+        )
+        update_leaderboard(
+            {"model_name": "m1", "experiment_name": "e1", **_sample_metrics(0.85, 0.4)},
+            path,
+        )
+    pandas4 = [w for w in caught if type(w.message).__name__ == "Pandas4Warning"]
+    assert pandas4 == []
+
+
 def test_teammate_corr_shared_team_score_is_one_and_independent_is_near_zero():
     df = _team_frame(60)
     rng = np.random.default_rng(11)

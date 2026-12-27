@@ -1,0 +1,417 @@
+{
+  "experiment_name": "02c_stage2_6_skill_and_diag",
+  "model_name": "stage26_dual_head_enhanced",
+  "model_type": "dual_head_skill_impact",
+  "impact_head": {
+    "model": "early-clean residual-xG LightGBM",
+    "features": [
+      "resid_cspm",
+      "resid_dpm",
+      "resid_dgr",
+      "vision_per_m",
+      "wards_placed_per_m",
+      "wards_cleared_per_m",
+      "control_wards_per_m",
+      "cc_per_m",
+      "mitigated_per_m",
+      "resid_kill_participation_pct",
+      "resid_deaths_per_30m",
+      "deaths_before_obj_per_30m",
+      "isolated_deaths_per_30m",
+      "solo_deaths_per_30m",
+      "never_died",
+      "first_death_sec_filled",
+      "gold_unspent_at_death_avg",
+      "deaths_by_enemy_jungler_at_15",
+      "resid_gold_diff_at_15",
+      "cs_diff_at_15",
+      "level_diff_at_15",
+      "kills_at_15",
+      "deaths_at_15",
+      "assists_at_15",
+      "opp_kills_on_me_at_15",
+      "opp_kills_on_teammates_at_15",
+      "level_6_seconds",
+      "item_1_time_diff_vs_opp_sec",
+      "resid_plates_diff",
+      "my_lane_support_balance_15_pct",
+      "sup_roam_presence_15_pct",
+      "jg_lane_pressure_15_pct",
+      "ally_jg_my_lane_presence_15_pct",
+      "enemy_jg_my_lane_presence_15_pct",
+      "ally_sup_my_lane_presence_15_pct",
+      "enemy_sup_my_lane_presence_15_pct",
+      "lane_minions_first_10m",
+      "jungle_cs_first_10m",
+      "max_cs_adv_lane_opp",
+      "effective_heal_and_shielding",
+      "save_ally_from_death",
+      "control_ward_river_enemy_half_pct",
+      "dodge_skillshots_small_window",
+      "land_skillshots_early",
+      "hoarding_1400g_minutes_pct",
+      "dead_time_pct",
+      "first_dragon_presence",
+      "first_voidgrubs_presence",
+      "position"
+    ]
+  },
+  "skill_head": {
+    "model": "LightGBMRegressor",
+    "target": "tier_numeric (1..10, target only, never in X)",
+    "features": [
+      "cspm",
+      "vision_per_m",
+      "wards_placed_per_m",
+      "wards_cleared_per_m",
+      "control_wards_per_m",
+      "level_6_seconds",
+      "first_death_sec_filled",
+      "never_died",
+      "deaths_per_30m",
+      "isolated_deaths_per_30m",
+      "gold_unspent_at_death_avg",
+      "dpm",
+      "dgr",
+      "lane_minions_first_10m",
+      "jungle_cs_first_10m",
+      "max_cs_adv_lane_opp",
+      "effective_heal_and_shielding",
+      "save_ally_from_death",
+      "control_ward_river_enemy_half_pct",
+      "dodge_skillshots_small_window",
+      "land_skillshots_early",
+      "hoarding_1400g_minutes_pct",
+      "dead_time_pct",
+      "first_dragon_presence",
+      "first_voidgrubs_presence",
+      "sup_roam_presence_15_pct",
+      "jg_lane_pressure_15_pct",
+      "cs_at_5",
+      "cs_at_10",
+      "cs_at_15",
+      "xp_at_5",
+      "xp_at_10",
+      "xp_at_15",
+      "cs_diff_at_10",
+      "cs_diff_at_15",
+      "xp_diff_at_10",
+      "xp_diff_at_15",
+      "gold_hoarding_early_15_pct",
+      "roam_entropy_15",
+      "roam_zone_changes_15",
+      "support_jg_roam_entropy_15",
+      "support_jg_roam_zone_changes_15",
+      "cspm_role_z",
+      "vision_per_m_role_z",
+      "wards_cleared_per_m_role_z",
+      "dpm_role_z",
+      "deaths_per_30m_role_z",
+      "lane_minions_first_10m_role_z",
+      "position"
+    ],
+    "variant": "enhanced"
+  },
+  "combination": {
+    "alpha_grid": [
+      0.2,
+      0.3,
+      0.4,
+      0.45,
+      0.5,
+      0.6,
+      0.7
+    ],
+    "selected_alpha_impact": 0.5,
+    "selected_alpha_skill": 0.5,
+    "selection_metric": "max val_rank_spearman among alpha with val_win_roc_auc >= 0.78 (tie-break min |val within_tier_teammate_corr|)",
+    "min_val_win_roc_auc": 0.78,
+    "win_calibration": "Platt LogisticRegression fitted on train OOF combined score only"
+  },
+  "timeline": {
+    "source": "timeline_frames.parquet",
+    "minute_min": 1,
+    "minute_max": 15,
+    "features": [
+      "cs_at_5",
+      "cs_at_10",
+      "cs_at_15",
+      "xp_at_5",
+      "xp_at_10",
+      "xp_at_15",
+      "cs_diff_at_10",
+      "cs_diff_at_15",
+      "xp_diff_at_10",
+      "xp_diff_at_15",
+      "gold_hoarding_early_15_pct",
+      "roam_entropy_15",
+      "roam_zone_changes_15",
+      "support_jg_roam_entropy_15",
+      "support_jg_roam_zone_changes_15"
+    ]
+  },
+  "role_z": {
+    "method": "per_role_zscore_fit_on_train_only",
+    "position_col": "position",
+    "base_columns": [
+      "cspm",
+      "vision_per_m",
+      "wards_cleared_per_m",
+      "dpm",
+      "deaths_per_30m",
+      "lane_minions_first_10m"
+    ],
+    "n_train_rows": 136440,
+    "stats": {
+      "cspm": {
+        "BOTTOM": {
+          "n_train": 27288,
+          "mean": 7.309921353242698,
+          "std": 1.4599898401250024
+        },
+        "JUNGLE": {
+          "n_train": 27288,
+          "mean": 6.81837453242493,
+          "std": 1.300330472701677
+        },
+        "MID": {
+          "n_train": 27288,
+          "mean": 6.95624930213405,
+          "std": 1.4738897029152227
+        },
+        "SUPPORT": {
+          "n_train": 27288,
+          "mean": 1.2477930849567749,
+          "std": 0.6324123453210144
+        },
+        "TOP": {
+          "n_train": 27288,
+          "mean": 6.9366994358817,
+          "std": 1.4419335996769964
+        },
+        "__global__": {
+          "n_train": 136440,
+          "mean": 5.853807541728031,
+          "std": 2.6505832258345974
+        }
+      },
+      "vision_per_m": {
+        "BOTTOM": {
+          "n_train": 27288,
+          "mean": 0.6651185606697294,
+          "std": 0.25273320858403825
+        },
+        "JUNGLE": {
+          "n_train": 27288,
+          "mean": 0.9040880281468174,
+          "std": 0.3301387846087769
+        },
+        "MID": {
+          "n_train": 27288,
+          "mean": 0.6992656752523836,
+          "std": 0.26395443172682903
+        },
+        "SUPPORT": {
+          "n_train": 27288,
+          "mean": 2.4606787482132444,
+          "std": 0.764894201198168
+        },
+        "TOP": {
+          "n_train": 27288,
+          "mean": 0.7801636029107071,
+          "std": 0.25923474977794164
+        },
+        "__global__": {
+          "n_train": 136440,
+          "mean": 1.1018629230385764,
+          "std": 0.804564406212787
+        }
+      },
+      "wards_cleared_per_m": {
+        "BOTTOM": {
+          "n_train": 27288,
+          "mean": 0.07989704298319097,
+          "std": 0.07657572162058028
+        },
+        "JUNGLE": {
+          "n_train": 27288,
+          "mean": 0.11450485282598723,
+          "std": 0.09930491712425914
+        },
+        "MID": {
+          "n_train": 27288,
+          "mean": 0.05656977231612842,
+          "std": 0.061403508061471025
+        },
+        "SUPPORT": {
+          "n_train": 27288,
+          "mean": 0.21614966600666768,
+          "std": 0.13095890214075206
+        },
+        "TOP": {
+          "n_train": 27288,
+          "mean": 0.04550218974980346,
+          "std": 0.05281007658002584
+        },
+        "__global__": {
+          "n_train": 136440,
+          "mean": 0.10252470477635556,
+          "std": 0.1080411279326602
+        }
+      },
+      "dpm": {
+        "BOTTOM": {
+          "n_train": 27288,
+          "mean": 885.6901105400316,
+          "std": 380.39501582988544
+        },
+        "JUNGLE": {
+          "n_train": 27288,
+          "mean": 719.3853565360546,
+          "std": 306.0226029126608
+        },
+        "MID": {
+          "n_train": 27288,
+          "mean": 890.9801274299134,
+          "std": 327.8423947506185
+        },
+        "SUPPORT": {
+          "n_train": 27288,
+          "mean": 444.0765366563763,
+          "std": 240.3602437355814
+        },
+        "TOP": {
+          "n_train": 27288,
+          "mean": 829.7039884455747,
+          "std": 318.07678706737164
+        },
+        "__global__": {
+          "n_train": 136440,
+          "mean": 753.9672239215901,
+          "std": 358.84937851143735
+        }
+      },
+      "deaths_per_30m": {
+        "BOTTOM": {
+          "n_train": 27288,
+          "mean": 7.005667024015538,
+          "std": 3.230734099113038
+        },
+        "JUNGLE": {
+          "n_train": 27288,
+          "mean": 6.030568880462002,
+          "std": 3.122023629169454
+        },
+        "MID": {
+          "n_train": 27288,
+          "mean": 6.488553236739327,
+          "std": 3.218787448055289
+        },
+        "SUPPORT": {
+          "n_train": 27288,
+          "mean": 6.744869646281979,
+          "std": 3.274196002098411
+        },
+        "TOP": {
+          "n_train": 27288,
+          "mean": 6.596829178330374,
+          "std": 3.1487990446685243
+        },
+        "__global__": {
+          "n_train": 136440,
+          "mean": 6.573297593165843,
+          "std": 3.2155631535103923
+        }
+      },
+      "lane_minions_first_10m": {
+        "BOTTOM": {
+          "n_train": 27288,
+          "mean": 61.63057021401349,
+          "std": 13.362661207204662
+        },
+        "JUNGLE": {
+          "n_train": 27288,
+          "mean": 2.4231530343007917,
+          "std": 2.9301006858225507
+        },
+        "MID": {
+          "n_train": 27288,
+          "mean": 72.4353562005277,
+          "std": 14.188102630098966
+        },
+        "SUPPORT": {
+          "n_train": 27288,
+          "mean": 13.673959249486954,
+          "std": 5.274863002227716
+        },
+        "TOP": {
+          "n_train": 27288,
+          "mean": 67.6189900322486,
+          "std": 14.692386748092185
+        },
+        "__global__": {
+          "n_train": 136440,
+          "mean": 43.55640574611551,
+          "std": 31.485619318106984
+        }
+      }
+    }
+  },
+  "afk_train_filter": {
+    "exclude_afk_train": true,
+    "n_afk_matches_total": 1187,
+    "n_train_matches_before": 14497,
+    "n_train_matches_removed": 853,
+    "n_train_matches_after": 13644,
+    "n_train_rows_before": 144970,
+    "n_train_rows_after": 136440,
+    "n_afk_matches_in_test": 56,
+    "n_afk_matches_in_stability": 207
+  },
+  "split": {
+    "method": "pinned_eval_set",
+    "seed": 42,
+    "summary": {
+      "method": "pinned_eval_set",
+      "seed": 42,
+      "group_col": "match_id",
+      "pinned_path": "E:\\Code\\Portfolio\\lol-ml-cpi-analyzer\\configs\\pinned_eval_ids.json",
+      "stratified_matches": 15997,
+      "stability_ready": true,
+      "stability_players_available": 151,
+      "pinned_created": false,
+      "pinned_updated": false,
+      "stability_filled_now": false,
+      "stability_refreshed_now": false,
+      "stability_cohort_matches_total": 4000,
+      "n_excluded_stability_matches": 592,
+      "n_train_matches": 14497,
+      "n_val_matches": 500,
+      "n_test_matches": 1000,
+      "n_stability_matches": 3408,
+      "n_stability_players": 151,
+      "n_train_rows": 144970,
+      "n_val_rows": 5000,
+      "n_test_rows": 10000,
+      "n_stability_rows": 34080,
+      "n_stability_excluded_rows": 5920,
+      "tier_col": "tier_label",
+      "targets": {
+        "test_matches": 1000,
+        "val_matches": 500,
+        "min_train_matches": 300
+      },
+      "n_train_available_matches": 14497,
+      "max_train_matches": null,
+      "n_train_selected_matches": 14497,
+      "train_subsample_applied": false,
+      "train_subsample_skipped": false,
+      "train_subsample_reason": null,
+      "n_train": 144970,
+      "n_val": 5000,
+      "n_test": 10000,
+      "n_stability": 34080,
+      "n_stability_excluded": 5920
+    }
+  }
+}
