@@ -568,6 +568,7 @@ class ExperimentTracker:
             "win": "1. Win / калибровка (test)",
             "rank": "2. Rank Discrimination (test)",
             "stability": "3. Split-Half Stability",
+            "stability_diagnostics": "3b. Within-player / on-role diagnostics (stability)",
             "independence": "4. Teammate Independence",
             "fidelity": "5. Teacher Fidelity (Student)",
         }

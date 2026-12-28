@@ -20,6 +20,13 @@
     "adjacent_tier_auc": 0.5601227777777777,
     "split_half_r": 0.8983995650187344,
     "split_half_spearman": 0.8947019867549668,
+    "within_player_win_auc": 0.8743850758484333,
+    "within_player_on_role_win_auc": 0.8732699386059333,
+    "within_player_score_std": 6.735346013268131,
+    "on_role_split_half_r": 0.8566120184434963,
+    "on_role_split_half_spearman": 0.837176192791166,
+    "autofill_rate_pct": 24.98239023244893,
+    "autofill_score_delta": -1.8720334145497128,
     "teammate_corr": 0.7351363680811255,
     "within_tier_teammate_corr": 0.6036414647391894,
     "teacher_fidelity_r2": null,
@@ -97,12 +104,30 @@
       "max_games_per_player": 38
     },
     "stability_reason": null,
-    "player_rank_spearman": 0.07362676380846163,
+    "player_rank_spearman": 0.8949993026173918,
     "player_rank_spearman_details": {
       "n_players": 151,
       "n_rows": 4259,
       "rank_col": "player_rank",
-      "reason": null
+      "reason": null,
+      "rank_alignment": "row_index_labels",
+      "role_col": "position",
+      "by_role": {
+        "MID": 0.8432049548198204,
+        "JUNGLE": 0.8445703156741333,
+        "BOTTOM": 0.9543798836992173,
+        "SUPPORT": 0.9000965904726287,
+        "TOP": 0.8943465343731678
+      },
+      "by_role_n_players": {
+        "MID": 45,
+        "JUNGLE": 31,
+        "BOTTOM": 23,
+        "SUPPORT": 20,
+        "TOP": 32
+      },
+      "role_adjusted": 0.8910601318019218,
+      "role_stratified_mean": 0.8873196558077934
     },
     "teammate": {
       "n_pairs": 10000,
@@ -453,7 +478,142 @@
       ]
     },
     "stability_prediction_source": "out_of_fold_group_kfold",
-    "stability_oof_splits": 5
+    "stability_oof_splits": 5,
+    "player_rank_spearman_by_role": {
+      "MID": 0.8432049548198204,
+      "JUNGLE": 0.8445703156741333,
+      "BOTTOM": 0.9543798836992173,
+      "SUPPORT": 0.9000965904726287,
+      "TOP": 0.8943465343731678
+    },
+    "player_rank_spearman_role_adjusted": 0.8910601318019218,
+    "stability_diagnostics": {
+      "reason": null,
+      "alignment": "row_index_labels",
+      "n_rows": 4259,
+      "n_players": 151,
+      "n_players_for_within_auc": 151,
+      "n_on_role_players": 120,
+      "params": {
+        "min_games_for_auc": 10,
+        "min_wins_for_auc": 3,
+        "min_losses_for_auc": 3,
+        "on_role_min_matches": 16,
+        "on_role_min_players": 3
+      },
+      "metrics": {
+        "within_player_win_auc": 0.8743850758484333,
+        "within_player_on_role_win_auc": 0.8732699386059333,
+        "within_player_score_std": 6.735346013268131,
+        "on_role_split_half_r": 0.8566120184434963,
+        "on_role_split_half_spearman": 0.837176192791166,
+        "autofill_rate_pct": 24.98239023244893,
+        "autofill_score_delta": -1.8720334145497128
+      },
+      "within_player_win_auc": {
+        "mean": 0.8743850758484333,
+        "median": 0.8888888888888888,
+        "n_players": 151,
+        "n_players_for_within_auc": 151,
+        "on_role_mean": 0.8732699386059333,
+        "on_role_median": 0.8846153846153846,
+        "on_role_n_players": 145,
+        "reason": null
+      },
+      "within_player_score_std": {
+        "mean": 6.735346013268131,
+        "median": 6.674424985817673,
+        "overall_std": 8.758422521117861,
+        "ratio_mean_to_overall": 0.7690135977144524,
+        "n_players": 151,
+        "reason": null
+      },
+      "autofill": {
+        "dominant_role_counts": {
+          "BOTTOM": 23,
+          "JUNGLE": 31,
+          "MID": 45,
+          "SUPPORT": 20,
+          "TOP": 32
+        },
+        "autofill_rate_pct": 24.98239023244893,
+        "autofill_score_delta": -1.8720334145497128,
+        "autofill_score_delta_median": -1.9228676688813344,
+        "n_players_with_both": 134,
+        "n_rows_on_role": 3195,
+        "n_rows_off_role": 1064,
+        "reason": null
+      },
+      "on_role_split_half": {
+        "r": 0.8566120184434963,
+        "spearman": 0.837176192791166,
+        "n_players": 120,
+        "n_on_role_players": 120,
+        "n_rows_on_role": 2803,
+        "min_matches": 16,
+        "reason": null
+      }
+    },
+    "test_no_afk": {
+      "available": true,
+      "reason": null,
+      "n_rows": 9440,
+      "n_matches": 944,
+      "n_excluded_rows": 560,
+      "n_excluded_matches": 56,
+      "metrics": {
+        "win_roc_auc": 0.7872623707268026,
+        "win_logloss": 0.557681815456302,
+        "win_brier": 0.18865140151340815,
+        "rank_spearman": 0.5076476906328957,
+        "adjacent_tier_auc": 0.5609037584094654,
+        "teammate_corr": 0.7337459606193609,
+        "within_tier_teammate_corr": 0.6031306936540333
+      },
+      "rank": {
+        "rank_level": "player_role",
+        "n_rank_rows": 9440,
+        "n_rank_players": 7635,
+        "adjacent_tier_pairs": {
+          "1v2": 0.590820875950695,
+          "2v3": 0.5744566460764128,
+          "3v4": 0.5778499440089585,
+          "4v5": 0.5665328269126424,
+          "5v6": 0.5353453608247423,
+          "6v7": 0.5664526315789474,
+          "7v8": 0.5627400976668475,
+          "8v9": 0.5590396093326098,
+          "9v10": 0.5148958333333333
+        },
+        "tier_counts": {
+          "Iron": 820,
+          "Bronze": 930,
+          "Silver": 940,
+          "Gold": 950,
+          "Platinum": 970,
+          "Emerald": 1000,
+          "Diamond": 950,
+          "Master": 970,
+          "Grandmaster": 950,
+          "Challenger": 960
+        },
+        "role_stratified": true,
+        "roles_used": [
+          "BOTTOM",
+          "JUNGLE",
+          "MID",
+          "SUPPORT",
+          "TOP"
+        ],
+        "rank_spearman_by_role": {
+          "TOP": 0.47127901548920276,
+          "JUNGLE": 0.49373926899460785,
+          "MID": 0.5088995247985022,
+          "BOTTOM": 0.5144362035968154,
+          "SUPPORT": 0.5498844402853506
+        }
+      }
+    }
   },
   "config_path": "config.json",
   "model_path": "model.joblib",

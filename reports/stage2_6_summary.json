@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-27T21:17:55Z",
+  "timestamp": "2026-12-28T17:14:15Z",
   "experiment_name": "02c_stage2_6_skill_and_diag",
   "pinned_eval_path": "configs/pinned_eval_ids.json",
   "pinned_split_summary": {
@@ -642,12 +642,20 @@
   "comparison": [
     {
       "model_name": "stage26_skill_baseline",
-      "run_id": "20261227_211744_86a021",
+      "run_id": "20261228_171357_a6b22a",
       "win_roc_auc": null,
+      "win_logloss": null,
       "rank_spearman": 0.7214579739564692,
       "adjacent_tier_auc": 0.6048899999999999,
       "split_half_r": 0.9678766943818747,
       "split_half_spearman": 0.9487974904147785,
+      "within_player_win_auc": 0.5060488727639975,
+      "within_player_on_role_win_auc": 0.4977428162210032,
+      "within_player_score_std": 1.124154875236874,
+      "on_role_split_half_r": 0.9736405672409715,
+      "on_role_split_half_spearman": 0.9620390304882283,
+      "autofill_rate_pct": 24.98239023244893,
+      "autofill_score_delta": -0.2957491187944527,
       "teammate_corr": 0.7037967842991402,
       "within_tier_teammate_corr": 0.13078639164418082,
       "player_rank_spearman": 0.9115497400974707,
@@ -671,16 +679,91 @@
         "BOTTOM": 0.9553781890168943,
         "SUPPORT": 0.8660306976456579,
         "TOP": 0.9288651725419567
+      },
+      "stability_diagnostics": {
+        "reason": null,
+        "alignment": "row_index_labels",
+        "n_rows": 4259,
+        "n_players": 151,
+        "n_players_for_within_auc": 151,
+        "n_on_role_players": 120,
+        "params": {
+          "min_games_for_auc": 10,
+          "min_wins_for_auc": 3,
+          "min_losses_for_auc": 3,
+          "on_role_min_matches": 16,
+          "on_role_min_players": 3
+        },
+        "metrics": {
+          "within_player_win_auc": 0.5060488727639975,
+          "within_player_on_role_win_auc": 0.4977428162210032,
+          "within_player_score_std": 1.124154875236874,
+          "on_role_split_half_r": 0.9736405672409715,
+          "on_role_split_half_spearman": 0.9620390304882283,
+          "autofill_rate_pct": 24.98239023244893,
+          "autofill_score_delta": -0.2957491187944527
+        },
+        "within_player_win_auc": {
+          "mean": 0.5060488727639975,
+          "median": 0.5023923444976076,
+          "n_players": 151,
+          "n_players_for_within_auc": 151,
+          "on_role_mean": 0.4977428162210032,
+          "on_role_median": 0.49999999999999994,
+          "on_role_n_players": 145,
+          "reason": null
+        },
+        "within_player_score_std": {
+          "mean": 1.124154875236874,
+          "median": 1.1493961330345612,
+          "overall_std": 2.0562082716545005,
+          "ratio_mean_to_overall": 0.546712553749401,
+          "n_players": 151,
+          "reason": null
+        },
+        "autofill": {
+          "dominant_role_counts": {
+            "BOTTOM": 23,
+            "JUNGLE": 31,
+            "MID": 45,
+            "SUPPORT": 20,
+            "TOP": 32
+          },
+          "autofill_rate_pct": 24.98239023244893,
+          "autofill_score_delta": -0.2957491187944527,
+          "autofill_score_delta_median": -0.26271771164656554,
+          "n_players_with_both": 134,
+          "n_rows_on_role": 3195,
+          "n_rows_off_role": 1064,
+          "reason": null
+        },
+        "on_role_split_half": {
+          "r": 0.9736405672409715,
+          "spearman": 0.9620390304882283,
+          "n_players": 120,
+          "n_on_role_players": 120,
+          "n_rows_on_role": 2803,
+          "min_matches": 16,
+          "reason": null
+        }
       }
     },
     {
       "model_name": "stage26_skill_enhanced",
-      "run_id": "20261227_211747_c7c686",
+      "run_id": "20261228_171402_73be5e",
       "win_roc_auc": null,
+      "win_logloss": null,
       "rank_spearman": 0.7501945441802513,
       "adjacent_tier_auc": 0.6128727777777778,
       "split_half_r": 0.9722176758589859,
       "split_half_spearman": 0.9580027884280236,
+      "within_player_win_auc": 0.4919593436114119,
+      "within_player_on_role_win_auc": 0.48705133939496376,
+      "within_player_score_std": 1.1251668593956694,
+      "on_role_split_half_r": 0.9748958768018752,
+      "on_role_split_half_spearman": 0.9642197374817695,
+      "autofill_rate_pct": 24.98239023244893,
+      "autofill_score_delta": -0.2717595177903489,
       "teammate_corr": 0.7352291224363097,
       "within_tier_teammate_corr": 0.1267278133920972,
       "player_rank_spearman": 0.9233471323090909,
@@ -704,16 +787,91 @@
         "BOTTOM": 0.9593714102876023,
         "SUPPORT": 0.9432467213867918,
         "TOP": 0.9249887479347665
+      },
+      "stability_diagnostics": {
+        "reason": null,
+        "alignment": "row_index_labels",
+        "n_rows": 4259,
+        "n_players": 151,
+        "n_players_for_within_auc": 151,
+        "n_on_role_players": 120,
+        "params": {
+          "min_games_for_auc": 10,
+          "min_wins_for_auc": 3,
+          "min_losses_for_auc": 3,
+          "on_role_min_matches": 16,
+          "on_role_min_players": 3
+        },
+        "metrics": {
+          "within_player_win_auc": 0.4919593436114119,
+          "within_player_on_role_win_auc": 0.48705133939496376,
+          "within_player_score_std": 1.1251668593956694,
+          "on_role_split_half_r": 0.9748958768018752,
+          "on_role_split_half_spearman": 0.9642197374817695,
+          "autofill_rate_pct": 24.98239023244893,
+          "autofill_score_delta": -0.2717595177903489
+        },
+        "within_player_win_auc": {
+          "mean": 0.4919593436114119,
+          "median": 0.5,
+          "n_players": 151,
+          "n_players_for_within_auc": 151,
+          "on_role_mean": 0.48705133939496376,
+          "on_role_median": 0.4888888888888889,
+          "on_role_n_players": 145,
+          "reason": null
+        },
+        "within_player_score_std": {
+          "mean": 1.1251668593956694,
+          "median": 1.1429656843021123,
+          "overall_std": 2.1537711066090215,
+          "ratio_mean_to_overall": 0.5224171017723301,
+          "n_players": 151,
+          "reason": null
+        },
+        "autofill": {
+          "dominant_role_counts": {
+            "BOTTOM": 23,
+            "JUNGLE": 31,
+            "MID": 45,
+            "SUPPORT": 20,
+            "TOP": 32
+          },
+          "autofill_rate_pct": 24.98239023244893,
+          "autofill_score_delta": -0.2717595177903489,
+          "autofill_score_delta_median": -0.25255848214802734,
+          "n_players_with_both": 134,
+          "n_rows_on_role": 3195,
+          "n_rows_off_role": 1064,
+          "reason": null
+        },
+        "on_role_split_half": {
+          "r": 0.9748958768018752,
+          "spearman": 0.9642197374817695,
+          "n_players": 120,
+          "n_on_role_players": 120,
+          "n_rows_on_role": 2803,
+          "min_matches": 16,
+          "reason": null
+        }
       }
     },
     {
       "model_name": "stage26_dual_head_baseline",
-      "run_id": "20261227_211750_5a948a",
+      "run_id": "20261228_171407_22a6e9",
       "win_roc_auc": 0.7862712,
+      "win_logloss": 0.5583869552645341,
       "rank_spearman": 0.5132179496626719,
       "adjacent_tier_auc": 0.5601944444444444,
       "split_half_r": 0.8999290483762503,
       "split_half_spearman": 0.9005716277448585,
+      "within_player_win_auc": 0.874636325092007,
+      "within_player_on_role_win_auc": 0.8742016975900014,
+      "within_player_score_std": 6.735476026139589,
+      "on_role_split_half_r": 0.8572673748298446,
+      "on_role_split_half_spearman": 0.840829224251684,
+      "autofill_rate_pct": 24.98239023244893,
+      "autofill_score_delta": -1.8254084966114519,
       "teammate_corr": 0.7375564910854024,
       "within_tier_teammate_corr": 0.6061713560815044,
       "player_rank_spearman": 0.896289038376005,
@@ -740,16 +898,91 @@
         "BOTTOM": 0.9513849677461864,
         "SUPPORT": 0.8872272531824397,
         "TOP": 0.8937927594292836
+      },
+      "stability_diagnostics": {
+        "reason": null,
+        "alignment": "row_index_labels",
+        "n_rows": 4259,
+        "n_players": 151,
+        "n_players_for_within_auc": 151,
+        "n_on_role_players": 120,
+        "params": {
+          "min_games_for_auc": 10,
+          "min_wins_for_auc": 3,
+          "min_losses_for_auc": 3,
+          "on_role_min_matches": 16,
+          "on_role_min_players": 3
+        },
+        "metrics": {
+          "within_player_win_auc": 0.874636325092007,
+          "within_player_on_role_win_auc": 0.8742016975900014,
+          "within_player_score_std": 6.735476026139589,
+          "on_role_split_half_r": 0.8572673748298446,
+          "on_role_split_half_spearman": 0.840829224251684,
+          "autofill_rate_pct": 24.98239023244893,
+          "autofill_score_delta": -1.8254084966114519
+        },
+        "within_player_win_auc": {
+          "mean": 0.874636325092007,
+          "median": 0.886904761904762,
+          "n_players": 151,
+          "n_players_for_within_auc": 151,
+          "on_role_mean": 0.8742016975900014,
+          "on_role_median": 0.8816568047337278,
+          "on_role_n_players": 145,
+          "reason": null
+        },
+        "within_player_score_std": {
+          "mean": 6.735476026139589,
+          "median": 6.696151219278863,
+          "overall_std": 8.777917433171138,
+          "ratio_mean_to_overall": 0.767320503686523,
+          "n_players": 151,
+          "reason": null
+        },
+        "autofill": {
+          "dominant_role_counts": {
+            "BOTTOM": 23,
+            "JUNGLE": 31,
+            "MID": 45,
+            "SUPPORT": 20,
+            "TOP": 32
+          },
+          "autofill_rate_pct": 24.98239023244893,
+          "autofill_score_delta": -1.8254084966114519,
+          "autofill_score_delta_median": -1.9512841221571122,
+          "n_players_with_both": 134,
+          "n_rows_on_role": 3195,
+          "n_rows_off_role": 1064,
+          "reason": null
+        },
+        "on_role_split_half": {
+          "r": 0.8572673748298446,
+          "spearman": 0.840829224251684,
+          "n_players": 120,
+          "n_on_role_players": 120,
+          "n_rows_on_role": 2803,
+          "min_matches": 16,
+          "reason": null
+        }
       }
     },
     {
       "model_name": "stage26_dual_head_enhanced",
-      "run_id": "20261227_211753_66147e",
+      "run_id": "20261228_171412_2e6706",
       "win_roc_auc": 0.7869772399999999,
+      "win_logloss": 0.55701992218379,
       "rank_spearman": 0.5317059351084865,
       "adjacent_tier_auc": 0.5623983333333333,
       "split_half_r": 0.9107824164621098,
       "split_half_spearman": 0.9096758452422447,
+      "within_player_win_auc": 0.8749939768745705,
+      "within_player_on_role_win_auc": 0.876734601745066,
+      "within_player_score_std": 6.6283776616095675,
+      "on_role_split_half_r": 0.8728485795949608,
+      "on_role_split_half_spearman": 0.8676227515799707,
+      "autofill_rate_pct": 24.98239023244893,
+      "autofill_score_delta": -1.7213106776223344,
       "teammate_corr": 0.7552552584395912,
       "within_tier_teammate_corr": 0.6204463053694997,
       "player_rank_spearman": 0.9102758185375327,
@@ -776,12 +1009,79 @@
         "BOTTOM": 0.9419010672282548,
         "SUPPORT": 0.9122089079222182,
         "TOP": 0.9020993835875483
+      },
+      "stability_diagnostics": {
+        "reason": null,
+        "alignment": "row_index_labels",
+        "n_rows": 4259,
+        "n_players": 151,
+        "n_players_for_within_auc": 151,
+        "n_on_role_players": 120,
+        "params": {
+          "min_games_for_auc": 10,
+          "min_wins_for_auc": 3,
+          "min_losses_for_auc": 3,
+          "on_role_min_matches": 16,
+          "on_role_min_players": 3
+        },
+        "metrics": {
+          "within_player_win_auc": 0.8749939768745705,
+          "within_player_on_role_win_auc": 0.876734601745066,
+          "within_player_score_std": 6.6283776616095675,
+          "on_role_split_half_r": 0.8728485795949608,
+          "on_role_split_half_spearman": 0.8676227515799707,
+          "autofill_rate_pct": 24.98239023244893,
+          "autofill_score_delta": -1.7213106776223344
+        },
+        "within_player_win_auc": {
+          "mean": 0.8749939768745705,
+          "median": 0.8888888888888888,
+          "n_players": 151,
+          "n_players_for_within_auc": 151,
+          "on_role_mean": 0.876734601745066,
+          "on_role_median": 0.8831168831168831,
+          "on_role_n_players": 145,
+          "reason": null
+        },
+        "within_player_score_std": {
+          "mean": 6.6283776616095675,
+          "median": 6.636130191102687,
+          "overall_std": 8.775819267529164,
+          "ratio_mean_to_overall": 0.7553001559791455,
+          "n_players": 151,
+          "reason": null
+        },
+        "autofill": {
+          "dominant_role_counts": {
+            "BOTTOM": 23,
+            "JUNGLE": 31,
+            "MID": 45,
+            "SUPPORT": 20,
+            "TOP": 32
+          },
+          "autofill_rate_pct": 24.98239023244893,
+          "autofill_score_delta": -1.7213106776223344,
+          "autofill_score_delta_median": -1.8976503250513943,
+          "n_players_with_both": 134,
+          "n_rows_on_role": 3195,
+          "n_rows_off_role": 1064,
+          "reason": null
+        },
+        "on_role_split_half": {
+          "r": 0.8728485795949608,
+          "spearman": 0.8676227515799707,
+          "n_players": 120,
+          "n_on_role_players": 120,
+          "n_rows_on_role": 2803,
+          "min_matches": 16,
+          "reason": null
+        }
       }
     }
   ],
   "runs": {
     "stage26_skill_baseline": {
-      "run_id": "20261227_211744_86a021",
+      "run_id": "20261228_171357_a6b22a",
       "metrics": {
         "win_roc_auc": null,
         "win_logloss": null,
@@ -790,6 +1090,13 @@
         "adjacent_tier_auc": 0.6048899999999999,
         "split_half_r": 0.9678766943818747,
         "split_half_spearman": 0.9487974904147785,
+        "within_player_win_auc": 0.5060488727639975,
+        "within_player_on_role_win_auc": 0.4977428162210032,
+        "within_player_score_std": 1.124154875236874,
+        "on_role_split_half_r": 0.9736405672409715,
+        "on_role_split_half_spearman": 0.9620390304882283,
+        "autofill_rate_pct": 24.98239023244893,
+        "autofill_score_delta": -0.2957491187944527,
         "teammate_corr": 0.7037967842991402,
         "within_tier_teammate_corr": 0.13078639164418082,
         "teacher_fidelity_r2": null,
@@ -879,6 +1186,73 @@
           "role_adjusted": 0.8942060121013691,
           "role_stratified_mean": 0.8856543423349839
         },
+        "stability_diagnostics": {
+          "reason": null,
+          "alignment": "row_index_labels",
+          "n_rows": 4259,
+          "n_players": 151,
+          "n_players_for_within_auc": 151,
+          "n_on_role_players": 120,
+          "params": {
+            "min_games_for_auc": 10,
+            "min_wins_for_auc": 3,
+            "min_losses_for_auc": 3,
+            "on_role_min_matches": 16,
+            "on_role_min_players": 3
+          },
+          "metrics": {
+            "within_player_win_auc": 0.5060488727639975,
+            "within_player_on_role_win_auc": 0.4977428162210032,
+            "within_player_score_std": 1.124154875236874,
+            "on_role_split_half_r": 0.9736405672409715,
+            "on_role_split_half_spearman": 0.9620390304882283,
+            "autofill_rate_pct": 24.98239023244893,
+            "autofill_score_delta": -0.2957491187944527
+          },
+          "within_player_win_auc": {
+            "mean": 0.5060488727639975,
+            "median": 0.5023923444976076,
+            "n_players": 151,
+            "n_players_for_within_auc": 151,
+            "on_role_mean": 0.4977428162210032,
+            "on_role_median": 0.49999999999999994,
+            "on_role_n_players": 145,
+            "reason": null
+          },
+          "within_player_score_std": {
+            "mean": 1.124154875236874,
+            "median": 1.1493961330345612,
+            "overall_std": 2.0562082716545005,
+            "ratio_mean_to_overall": 0.546712553749401,
+            "n_players": 151,
+            "reason": null
+          },
+          "autofill": {
+            "dominant_role_counts": {
+              "BOTTOM": 23,
+              "JUNGLE": 31,
+              "MID": 45,
+              "SUPPORT": 20,
+              "TOP": 32
+            },
+            "autofill_rate_pct": 24.98239023244893,
+            "autofill_score_delta": -0.2957491187944527,
+            "autofill_score_delta_median": -0.26271771164656554,
+            "n_players_with_both": 134,
+            "n_rows_on_role": 3195,
+            "n_rows_off_role": 1064,
+            "reason": null
+          },
+          "on_role_split_half": {
+            "r": 0.9736405672409715,
+            "spearman": 0.9620390304882283,
+            "n_players": 120,
+            "n_on_role_players": 120,
+            "n_rows_on_role": 2803,
+            "min_matches": 16,
+            "reason": null
+          }
+        },
         "test_no_afk": {
           "available": true,
           "reason": null,
@@ -937,10 +1311,10 @@
           }
         }
       },
-      "report_path": "experiments/20261227_211744_86a021_stage26_skill_baseline/report.md"
+      "report_path": "experiments/20261228_171357_a6b22a_stage26_skill_baseline/report.md"
     },
     "stage26_skill_enhanced": {
-      "run_id": "20261227_211747_c7c686",
+      "run_id": "20261228_171402_73be5e",
       "metrics": {
         "win_roc_auc": null,
         "win_logloss": null,
@@ -949,6 +1323,13 @@
         "adjacent_tier_auc": 0.6128727777777778,
         "split_half_r": 0.9722176758589859,
         "split_half_spearman": 0.9580027884280236,
+        "within_player_win_auc": 0.4919593436114119,
+        "within_player_on_role_win_auc": 0.48705133939496376,
+        "within_player_score_std": 1.1251668593956694,
+        "on_role_split_half_r": 0.9748958768018752,
+        "on_role_split_half_spearman": 0.9642197374817695,
+        "autofill_rate_pct": 24.98239023244893,
+        "autofill_score_delta": -0.2717595177903489,
         "teammate_corr": 0.7352291224363097,
         "within_tier_teammate_corr": 0.1267278133920972,
         "teacher_fidelity_r2": null,
@@ -1038,6 +1419,73 @@
           "role_adjusted": 0.9090216434894534,
           "role_stratified_mean": 0.8999481748699187
         },
+        "stability_diagnostics": {
+          "reason": null,
+          "alignment": "row_index_labels",
+          "n_rows": 4259,
+          "n_players": 151,
+          "n_players_for_within_auc": 151,
+          "n_on_role_players": 120,
+          "params": {
+            "min_games_for_auc": 10,
+            "min_wins_for_auc": 3,
+            "min_losses_for_auc": 3,
+            "on_role_min_matches": 16,
+            "on_role_min_players": 3
+          },
+          "metrics": {
+            "within_player_win_auc": 0.4919593436114119,
+            "within_player_on_role_win_auc": 0.48705133939496376,
+            "within_player_score_std": 1.1251668593956694,
+            "on_role_split_half_r": 0.9748958768018752,
+            "on_role_split_half_spearman": 0.9642197374817695,
+            "autofill_rate_pct": 24.98239023244893,
+            "autofill_score_delta": -0.2717595177903489
+          },
+          "within_player_win_auc": {
+            "mean": 0.4919593436114119,
+            "median": 0.5,
+            "n_players": 151,
+            "n_players_for_within_auc": 151,
+            "on_role_mean": 0.48705133939496376,
+            "on_role_median": 0.4888888888888889,
+            "on_role_n_players": 145,
+            "reason": null
+          },
+          "within_player_score_std": {
+            "mean": 1.1251668593956694,
+            "median": 1.1429656843021123,
+            "overall_std": 2.1537711066090215,
+            "ratio_mean_to_overall": 0.5224171017723301,
+            "n_players": 151,
+            "reason": null
+          },
+          "autofill": {
+            "dominant_role_counts": {
+              "BOTTOM": 23,
+              "JUNGLE": 31,
+              "MID": 45,
+              "SUPPORT": 20,
+              "TOP": 32
+            },
+            "autofill_rate_pct": 24.98239023244893,
+            "autofill_score_delta": -0.2717595177903489,
+            "autofill_score_delta_median": -0.25255848214802734,
+            "n_players_with_both": 134,
+            "n_rows_on_role": 3195,
+            "n_rows_off_role": 1064,
+            "reason": null
+          },
+          "on_role_split_half": {
+            "r": 0.9748958768018752,
+            "spearman": 0.9642197374817695,
+            "n_players": 120,
+            "n_on_role_players": 120,
+            "n_rows_on_role": 2803,
+            "min_matches": 16,
+            "reason": null
+          }
+        },
         "test_no_afk": {
           "available": true,
           "reason": null,
@@ -1096,10 +1544,10 @@
           }
         }
       },
-      "report_path": "experiments/20261227_211747_c7c686_stage26_skill_enhanced/report.md"
+      "report_path": "experiments/20261228_171402_73be5e_stage26_skill_enhanced/report.md"
     },
     "stage26_dual_head_baseline": {
-      "run_id": "20261227_211750_5a948a",
+      "run_id": "20261228_171407_22a6e9",
       "metrics": {
         "win_roc_auc": 0.7862712,
         "win_logloss": 0.5583869552645341,
@@ -1108,6 +1556,13 @@
         "adjacent_tier_auc": 0.5601944444444444,
         "split_half_r": 0.8999290483762503,
         "split_half_spearman": 0.9005716277448585,
+        "within_player_win_auc": 0.874636325092007,
+        "within_player_on_role_win_auc": 0.8742016975900014,
+        "within_player_score_std": 6.735476026139589,
+        "on_role_split_half_r": 0.8572673748298446,
+        "on_role_split_half_spearman": 0.840829224251684,
+        "autofill_rate_pct": 24.98239023244893,
+        "autofill_score_delta": -1.8254084966114519,
         "teammate_corr": 0.7375564910854024,
         "within_tier_teammate_corr": 0.6061713560815044,
         "teacher_fidelity_r2": null,
@@ -1197,6 +1652,73 @@
           "role_adjusted": 0.8942060121013691,
           "role_stratified_mean": 0.8856543423349839
         },
+        "stability_diagnostics": {
+          "reason": null,
+          "alignment": "row_index_labels",
+          "n_rows": 4259,
+          "n_players": 151,
+          "n_players_for_within_auc": 151,
+          "n_on_role_players": 120,
+          "params": {
+            "min_games_for_auc": 10,
+            "min_wins_for_auc": 3,
+            "min_losses_for_auc": 3,
+            "on_role_min_matches": 16,
+            "on_role_min_players": 3
+          },
+          "metrics": {
+            "within_player_win_auc": 0.874636325092007,
+            "within_player_on_role_win_auc": 0.8742016975900014,
+            "within_player_score_std": 6.735476026139589,
+            "on_role_split_half_r": 0.8572673748298446,
+            "on_role_split_half_spearman": 0.840829224251684,
+            "autofill_rate_pct": 24.98239023244893,
+            "autofill_score_delta": -1.8254084966114519
+          },
+          "within_player_win_auc": {
+            "mean": 0.874636325092007,
+            "median": 0.886904761904762,
+            "n_players": 151,
+            "n_players_for_within_auc": 151,
+            "on_role_mean": 0.8742016975900014,
+            "on_role_median": 0.8816568047337278,
+            "on_role_n_players": 145,
+            "reason": null
+          },
+          "within_player_score_std": {
+            "mean": 6.735476026139589,
+            "median": 6.696151219278863,
+            "overall_std": 8.777917433171138,
+            "ratio_mean_to_overall": 0.767320503686523,
+            "n_players": 151,
+            "reason": null
+          },
+          "autofill": {
+            "dominant_role_counts": {
+              "BOTTOM": 23,
+              "JUNGLE": 31,
+              "MID": 45,
+              "SUPPORT": 20,
+              "TOP": 32
+            },
+            "autofill_rate_pct": 24.98239023244893,
+            "autofill_score_delta": -1.8254084966114519,
+            "autofill_score_delta_median": -1.9512841221571122,
+            "n_players_with_both": 134,
+            "n_rows_on_role": 3195,
+            "n_rows_off_role": 1064,
+            "reason": null
+          },
+          "on_role_split_half": {
+            "r": 0.8572673748298446,
+            "spearman": 0.840829224251684,
+            "n_players": 120,
+            "n_on_role_players": 120,
+            "n_rows_on_role": 2803,
+            "min_matches": 16,
+            "reason": null
+          }
+        },
         "test_no_afk": {
           "available": true,
           "reason": null,
@@ -1258,10 +1780,10 @@
           }
         }
       },
-      "report_path": "experiments/20261227_211750_5a948a_stage26_dual_head_baseline/report.md"
+      "report_path": "experiments/20261228_171407_22a6e9_stage26_dual_head_baseline/report.md"
     },
     "stage26_dual_head_enhanced": {
-      "run_id": "20261227_211753_66147e",
+      "run_id": "20261228_171412_2e6706",
       "metrics": {
         "win_roc_auc": 0.7869772399999999,
         "win_logloss": 0.55701992218379,
@@ -1270,6 +1792,13 @@
         "adjacent_tier_auc": 0.5623983333333333,
         "split_half_r": 0.9107824164621098,
         "split_half_spearman": 0.9096758452422447,
+        "within_player_win_auc": 0.8749939768745705,
+        "within_player_on_role_win_auc": 0.876734601745066,
+        "within_player_score_std": 6.6283776616095675,
+        "on_role_split_half_r": 0.8728485795949608,
+        "on_role_split_half_spearman": 0.8676227515799707,
+        "autofill_rate_pct": 24.98239023244893,
+        "autofill_score_delta": -1.7213106776223344,
         "teammate_corr": 0.7552552584395912,
         "within_tier_teammate_corr": 0.6204463053694997,
         "teacher_fidelity_r2": null,
@@ -1359,6 +1888,73 @@
           "role_adjusted": 0.9090216434894534,
           "role_stratified_mean": 0.8999481748699187
         },
+        "stability_diagnostics": {
+          "reason": null,
+          "alignment": "row_index_labels",
+          "n_rows": 4259,
+          "n_players": 151,
+          "n_players_for_within_auc": 151,
+          "n_on_role_players": 120,
+          "params": {
+            "min_games_for_auc": 10,
+            "min_wins_for_auc": 3,
+            "min_losses_for_auc": 3,
+            "on_role_min_matches": 16,
+            "on_role_min_players": 3
+          },
+          "metrics": {
+            "within_player_win_auc": 0.8749939768745705,
+            "within_player_on_role_win_auc": 0.876734601745066,
+            "within_player_score_std": 6.6283776616095675,
+            "on_role_split_half_r": 0.8728485795949608,
+            "on_role_split_half_spearman": 0.8676227515799707,
+            "autofill_rate_pct": 24.98239023244893,
+            "autofill_score_delta": -1.7213106776223344
+          },
+          "within_player_win_auc": {
+            "mean": 0.8749939768745705,
+            "median": 0.8888888888888888,
+            "n_players": 151,
+            "n_players_for_within_auc": 151,
+            "on_role_mean": 0.876734601745066,
+            "on_role_median": 0.8831168831168831,
+            "on_role_n_players": 145,
+            "reason": null
+          },
+          "within_player_score_std": {
+            "mean": 6.6283776616095675,
+            "median": 6.636130191102687,
+            "overall_std": 8.775819267529164,
+            "ratio_mean_to_overall": 0.7553001559791455,
+            "n_players": 151,
+            "reason": null
+          },
+          "autofill": {
+            "dominant_role_counts": {
+              "BOTTOM": 23,
+              "JUNGLE": 31,
+              "MID": 45,
+              "SUPPORT": 20,
+              "TOP": 32
+            },
+            "autofill_rate_pct": 24.98239023244893,
+            "autofill_score_delta": -1.7213106776223344,
+            "autofill_score_delta_median": -1.8976503250513943,
+            "n_players_with_both": 134,
+            "n_rows_on_role": 3195,
+            "n_rows_off_role": 1064,
+            "reason": null
+          },
+          "on_role_split_half": {
+            "r": 0.8728485795949608,
+            "spearman": 0.8676227515799707,
+            "n_players": 120,
+            "n_on_role_players": 120,
+            "n_rows_on_role": 2803,
+            "min_matches": 16,
+            "reason": null
+          }
+        },
         "test_no_afk": {
           "available": true,
           "reason": null,
@@ -1420,7 +2016,62 @@
           }
         }
       },
-      "report_path": "experiments/20261227_211753_66147e_stage26_dual_head_enhanced/report.md"
+      "report_path": "experiments/20261228_171412_2e6706_stage26_dual_head_enhanced/report.md"
     }
-  }
+  },
+  "full_refresh_path": "reports/stage2_6_full_refresh.json",
+  "refreshed_models": [
+    [
+      "stage25_clean_lgbm",
+      "02b_stage2_5_20k_and_ebm"
+    ],
+    [
+      "stage25_early_lgbm",
+      "02b_stage2_5_20k_and_ebm"
+    ],
+    [
+      "stage25_clean_ebm",
+      "02b_stage2_5_20k_and_ebm"
+    ],
+    [
+      "stage25_clean_logreg",
+      "02b_stage2_5_20k_and_ebm"
+    ],
+    [
+      "stage25_early_logreg",
+      "02b_stage2_5_20k_and_ebm"
+    ],
+    [
+      "stage25_residual_deconfounded",
+      "02b_stage2_5_20k_and_ebm"
+    ],
+    [
+      "stage26_dual_head_enhanced",
+      "02c_stage2_6_skill_and_diag"
+    ],
+    [
+      "stage25_dual_head_skill_impact",
+      "02b_stage2_5_20k_and_ebm"
+    ],
+    [
+      "stage26_dual_head_baseline",
+      "02c_stage2_6_skill_and_diag"
+    ],
+    [
+      "benchmark_0_cpi_heuristic",
+      "scaling_snap_20k"
+    ],
+    [
+      "benchmark_0_cpi_heuristic",
+      "00_cpi_benchmark"
+    ],
+    [
+      "stage26_skill_enhanced",
+      "02c_stage2_6_skill_and_diag"
+    ],
+    [
+      "stage26_skill_baseline",
+      "02c_stage2_6_skill_and_diag"
+    ]
+  ]
 }

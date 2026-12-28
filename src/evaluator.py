@@ -48,6 +48,15 @@ from .splits import MissingCohortError, StabilityEvalSplit, make_stability_eval
 WIN_METRICS: tuple[str, ...] = ("win_roc_auc", "win_logloss", "win_brier")
 RANK_METRICS: tuple[str, ...] = ("rank_spearman", "adjacent_tier_auc")
 STABILITY_METRICS: tuple[str, ...] = ("split_half_r", "split_half_spearman")
+STABILITY_DIAGNOSTIC_METRICS: tuple[str, ...] = (
+    "within_player_win_auc",
+    "within_player_on_role_win_auc",
+    "within_player_score_std",
+    "on_role_split_half_r",
+    "on_role_split_half_spearman",
+    "autofill_rate_pct",
+    "autofill_score_delta",
+)
 INDEPENDENCE_METRICS: tuple[str, ...] = (
     "teammate_corr",
     "within_tier_teammate_corr",
@@ -61,6 +70,7 @@ ALL_METRICS: tuple[str, ...] = (
     *WIN_METRICS,
     *RANK_METRICS,
     *STABILITY_METRICS,
+    *STABILITY_DIAGNOSTIC_METRICS,
     *INDEPENDENCE_METRICS,
     *FIDELITY_METRICS,
 )
@@ -69,6 +79,7 @@ METRIC_GROUPS: dict[str, tuple[str, ...]] = {
     "win": WIN_METRICS,
     "rank": RANK_METRICS,
     "stability": STABILITY_METRICS,
+    "stability_diagnostics": STABILITY_DIAGNOSTIC_METRICS,
     "independence": INDEPENDENCE_METRICS,
     "fidelity": FIDELITY_METRICS,
 }
@@ -81,6 +92,13 @@ METRIC_LABELS: dict[str, str] = {
     "adjacent_tier_auc": "Adjacent-tier AUC",
     "split_half_r": "Split-Half Pearson r",
     "split_half_spearman": "Split-Half Spearman ρ",
+    "within_player_win_auc": "Within-player win ROC-AUC",
+    "within_player_on_role_win_auc": "Within-player on-role win ROC-AUC",
+    "within_player_score_std": "Within-player score std",
+    "on_role_split_half_r": "On-role Split-Half Pearson r",
+    "on_role_split_half_spearman": "On-role Split-Half Spearman ρ",
+    "autofill_rate_pct": "Autofill rate (%)",
+    "autofill_score_delta": "Autofill score delta (off-role − main-role)",
     "teammate_corr": "Teammate corr (≈0 honest)",
     "within_tier_teammate_corr": "Within-tier teammate corr (≈0 honest)",
     "teacher_fidelity_r2": "Teacher fidelity R²",
@@ -518,6 +536,478 @@ def compute_split_half_metrics(
     if result["split_half_r"] is None:
         details["reason"] = "constant_half_scores"
     return result, out, details
+
+
+def compute_stability_diagnostics(
+    stability_split: StabilityEvalSplit | None,
+    stability_scores: pd.Series | None,
+    df: pd.DataFrame | None,
+    *,
+    win_col: str | None = None,
+    position_col: str | None = None,
+    min_games_for_auc: int = 10,
+    min_wins_for_auc: int = 3,
+    min_losses_for_auc: int = 3,
+    on_role_min_matches: int = 16,
+    on_role_min_players: int = 3,
+) -> tuple[dict[str, float | None], dict[str, Any]]:
+    """Within-player sensitivity and main-role stability diagnostics.
+
+    Computed strictly on the stability cohort rows:
+
+    * ``within_player_win_auc`` -- mean/median per-player ROC-AUC separating
+      the player's own wins from own losses (players with >= ``min_games_for_auc``
+      games and >= ``min_wins_for_auc`` wins / >= ``min_losses_for_auc`` losses).
+      ``within_player_on_role_win_auc`` repeats this on the player's dominant
+      role only.
+    * ``within_player_score_std`` -- mean/median per-player score std, compared
+      with the overall std across the stability cohort.
+    * autofill statistics -- dominant role = mode of ``position`` per player;
+      ``autofill_rate_pct`` = share of off-role rows; ``autofill_score_delta`` =
+      mean per-player (mean off-role score - mean main-role score).
+    * ``on_role_split_half_r`` / ``on_role_split_half_spearman`` -- chronological
+      even/odd split-half on main-role games only (new parity sequence within
+      main-role games) for players with >= ``on_role_min_matches`` main-role
+      games.
+    """
+    result: dict[str, float | None] = {
+        key: None for key in STABILITY_DIAGNOSTIC_METRICS
+    }
+    details: dict[str, Any] = {
+        "reason": None,
+        "alignment": None,
+        "n_rows": 0,
+        "n_players": 0,
+        "n_players_for_within_auc": 0,
+        "n_on_role_players": 0,
+        "params": {
+            "min_games_for_auc": int(min_games_for_auc),
+            "min_wins_for_auc": int(min_wins_for_auc),
+            "min_losses_for_auc": int(min_losses_for_auc),
+            "on_role_min_matches": int(on_role_min_matches),
+            "on_role_min_players": int(on_role_min_players),
+        },
+        "metrics": {key: None for key in STABILITY_DIAGNOSTIC_METRICS},
+        "within_player_win_auc": {
+            "mean": None,
+            "median": None,
+            "n_players": 0,
+            "n_players_for_within_auc": 0,
+            "on_role_mean": None,
+            "on_role_median": None,
+            "on_role_n_players": 0,
+            "reason": None,
+        },
+        "within_player_score_std": {
+            "mean": None,
+            "median": None,
+            "overall_std": None,
+            "ratio_mean_to_overall": None,
+            "n_players": 0,
+            "reason": None,
+        },
+        "autofill": {
+            "dominant_role_counts": {},
+            "autofill_rate_pct": None,
+            "autofill_score_delta": None,
+            "autofill_score_delta_median": None,
+            "n_players_with_both": 0,
+            "n_rows_on_role": 0,
+            "n_rows_off_role": 0,
+            "reason": None,
+        },
+        "on_role_split_half": {
+            "r": None,
+            "spearman": None,
+            "n_players": 0,
+            "n_on_role_players": 0,
+            "n_rows_on_role": 0,
+            "min_matches": int(on_role_min_matches),
+            "reason": None,
+        },
+    }
+    if stability_split is None or stability_split.rows.empty:
+        details["reason"] = "no_stability_rows"
+        return result, details
+    if stability_scores is None or df is None:
+        details["reason"] = "missing_scores_or_frame"
+        return result, details
+    rows = stability_split.rows
+    if "player_id" not in rows.columns or "row_index" not in rows.columns:
+        details["reason"] = "missing_stability_columns"
+        return result, details
+
+    row_index = rows["row_index"].to_numpy()
+    labels_present = bool(
+        row_index.size and pd.Index(row_index).isin(df.index).all()
+    )
+    row_pos_valid = False
+    row_pos = np.array([], dtype=int)
+    if "row_pos" in rows.columns:
+        candidate_pos = rows["row_pos"].to_numpy(dtype=int)
+        if (
+            candidate_pos.size == len(rows)
+            and (candidate_pos >= 0).all()
+            and (candidate_pos < len(df)).all()
+        ):
+            row_pos = candidate_pos
+            row_pos_valid = True
+
+    def _align_series(values: Any, name: str) -> tuple[np.ndarray, str]:
+        if isinstance(values, pd.Series):
+            s = pd.to_numeric(values, errors="coerce")
+            if row_index.size and pd.Index(row_index).isin(s.index).all():
+                return (
+                    s.reindex(row_index).to_numpy(dtype=float),
+                    "row_index_labels",
+                )
+            if len(s) == len(rows) and len(s) != len(df):
+                return s.to_numpy(dtype=float), "row_order"
+            if len(s) == len(df):
+                arr = s.to_numpy(dtype=float)
+                if labels_present and np.issubdtype(row_index.dtype, np.integer):
+                    ints = row_index.astype(int)
+                    if ints.size and ints.min() >= 0 and ints.max() < len(df):
+                        return arr[ints], "row_index_positions"
+                if row_pos_valid:
+                    return arr[row_pos], "row_pos"
+            if len(s) == len(rows):
+                return s.to_numpy(dtype=float), "row_order"
+            return (
+                pd.Series(s, dtype=float).reindex(row_index).to_numpy(dtype=float),
+                "row_index_labels",
+            )
+        arr = np.asarray(values, dtype=float).ravel()
+        if len(arr) == len(rows):
+            return arr, "row_order"
+        if len(arr) == len(df):
+            if labels_present and np.issubdtype(row_index.dtype, np.integer):
+                ints = row_index.astype(int)
+                if ints.size and ints.min() >= 0 and ints.max() < len(df):
+                    return arr[ints], "row_index_positions"
+            if row_pos_valid:
+                return arr[row_pos], "row_pos"
+        return np.full(len(rows), np.nan, dtype=float), "none"
+
+    def _align_column(column: str | None) -> tuple[pd.Series | None, str]:
+        if column is None or column not in df.columns:
+            return None, "missing"
+        if labels_present:
+            return (
+                df[column].reindex(row_index).reset_index(drop=True),
+                "row_index_labels",
+            )
+        if row_pos_valid:
+            return (
+                pd.Series(
+                    df[column].to_numpy()[row_pos], index=np.arange(len(rows))
+                ),
+                "row_pos",
+            )
+        if np.issubdtype(row_index.dtype, np.integer):
+            ints = row_index.astype(int)
+            if ints.size and ints.min() >= 0 and ints.max() < len(df):
+                return (
+                    pd.Series(
+                        df[column].to_numpy()[ints], index=np.arange(len(rows))
+                    ),
+                    "row_index_positions",
+                )
+        return None, "none"
+
+    score_array, score_align = _align_series(stability_scores, "score")
+    details["alignment"] = score_align
+
+    resolved_win = win_col
+    if resolved_win is None or resolved_win not in df.columns:
+        resolved_win = next(
+            (
+                c
+                for c in ("win", "is_win", "victory", "game_result", "result")
+                if c in df.columns
+            ),
+            None,
+        )
+    resolved_position = position_col
+    if resolved_position is None or resolved_position not in df.columns:
+        resolved_position = next(
+            (c for c in ("position", "role", "team_position") if c in df.columns),
+            None,
+        )
+
+    work = pd.DataFrame(
+        {
+            "player": rows["player_id"].to_numpy(),
+            "score": score_array,
+        }
+    )
+    work["_row_order"] = np.arange(len(work), dtype=int)
+    if "game_order" in rows.columns:
+        work["game_order"] = pd.to_numeric(
+            rows["game_order"], errors="coerce"
+        ).to_numpy()
+    else:
+        work["game_order"] = work["_row_order"].to_numpy()
+
+    win_series, _ = _align_column(resolved_win)
+    if win_series is not None:
+        if pd.api.types.is_bool_dtype(win_series):
+            win_numeric = win_series.astype(float)
+        else:
+            win_numeric = pd.to_numeric(win_series, errors="coerce").astype(float)
+        work["win"] = win_numeric.to_numpy(dtype=float)
+    else:
+        work["win"] = np.nan
+
+    pos_series, _ = _align_column(resolved_position)
+    if pos_series is not None:
+        pos_text = (
+            pos_series.astype("string").str.strip().str.upper()
+        )
+        pos_text = pos_text.where(
+            pos_text.notna() & ~pos_text.isin(["", "<NA>", "NAN", "NONE"]), pd.NA
+        )
+        work["position"] = pos_text.to_numpy(dtype=object)
+    else:
+        work["position"] = pd.NA
+
+    work = work[
+        work["player"].notna()
+        & np.isfinite(work["score"].to_numpy(dtype=float))
+    ].copy()
+    details["n_rows"] = int(len(work))
+    details["n_players"] = int(work["player"].nunique()) if len(work) else 0
+    if work.empty:
+        details["reason"] = "no_valid_stability_rows"
+        return result, details
+
+    # --- Within-player score std vs overall std --------------------------
+    std_info = details["within_player_score_std"]
+    std_counts = work.groupby("player", sort=False)["score"].count()
+    multi_players = std_counts[std_counts >= 2].index
+    if len(multi_players) > 0:
+        per_player_std = (
+            work.loc[work["player"].isin(multi_players)]
+            .groupby("player", sort=False)["score"]
+            .std(ddof=0)
+            .dropna()
+        )
+        overall_std = float(np.std(work["score"].to_numpy(dtype=float), ddof=0))
+        if len(per_player_std) > 0:
+            mean_std = float(per_player_std.mean())
+            std_info["mean"] = _to_float_or_none(mean_std)
+            std_info["median"] = _to_float_or_none(
+                float(per_player_std.median())
+            )
+            std_info["overall_std"] = _to_float_or_none(overall_std)
+            std_info["ratio_mean_to_overall"] = _to_float_or_none(
+                mean_std / overall_std if overall_std > 1e-12 else None
+            )
+            std_info["n_players"] = int(len(per_player_std))
+            result["within_player_score_std"] = _to_float_or_none(mean_std)
+        else:
+            std_info["reason"] = "no_players_with_2_scores"
+    else:
+        std_info["reason"] = "no_players_with_2_scores"
+
+    # --- Dominant role / autofill statistics ------------------------------
+    autofill_info = details["autofill"]
+    has_position = work["position"].notna().to_numpy()
+    dominant_roles: dict[Any, str] = {}
+    if has_position.any():
+        pos_work = work.loc[has_position]
+        modes = (
+            pos_work.groupby("player", sort=False)["position"]
+            .agg(lambda values: str(values.mode().iloc[0]) if not values.mode().empty else None)
+        )
+        dominant_roles = {
+            player: role for player, role in modes.items() if role is not None
+        }
+        autofill_info["dominant_role_counts"] = {
+            str(role): int(count)
+            for role, count in pd.Series(list(dominant_roles.values()))
+            .value_counts()
+            .sort_index()
+            .items()
+        }
+    else:
+        autofill_info["reason"] = "missing_position_column"
+    work["dominant_role"] = work["player"].map(dominant_roles)
+    has_dom = (
+        work["dominant_role"].notna() & work["position"].notna()
+    )
+    is_autofill = has_dom & (
+        work["position"].astype(str) != work["dominant_role"].astype(str)
+    )
+    n_valid_pos = int(has_dom.sum())
+    n_off_role = int(is_autofill.sum())
+    n_on_role = n_valid_pos - n_off_role
+    autofill_info["n_rows_on_role"] = n_on_role
+    autofill_info["n_rows_off_role"] = n_off_role
+    if n_valid_pos > 0:
+        rate = float(n_off_role / n_valid_pos * 100.0)
+        autofill_info["autofill_rate_pct"] = _to_float_or_none(rate)
+        result["autofill_rate_pct"] = _to_float_or_none(rate)
+    elif autofill_info["reason"] is None:
+        autofill_info["reason"] = "no_valid_position_rows"
+
+    deltas: list[float] = []
+    if has_dom.any():
+        for _, group in work.loc[has_dom].groupby("player", sort=False):
+            off = group.loc[
+                group["position"].astype(str)
+                != group["dominant_role"].astype(str),
+                "score",
+            ]
+            main = group.loc[
+                group["position"].astype(str)
+                == group["dominant_role"].astype(str),
+                "score",
+            ]
+            if len(off) > 0 and len(main) > 0:
+                deltas.append(float(off.mean() - main.mean()))
+    autofill_info["n_players_with_both"] = int(len(deltas))
+    if deltas:
+        delta_array = np.asarray(deltas, dtype=float)
+        autofill_info["autofill_score_delta"] = _to_float_or_none(
+            float(np.mean(delta_array))
+        )
+        autofill_info["autofill_score_delta_median"] = _to_float_or_none(
+            float(np.median(delta_array))
+        )
+        result["autofill_score_delta"] = _to_float_or_none(
+            float(np.mean(delta_array))
+        )
+    else:
+        if autofill_info["reason"] is None:
+            autofill_info["reason"] = "no_players_with_both_autofill_and_main_role"
+
+    # --- On-role chronological split-half ---------------------------------
+    on_role_info = details["on_role_split_half"]
+    if dominant_roles:
+        on_role_rows = work.loc[has_dom & (~is_autofill)].copy()
+        on_role_rows = on_role_rows.sort_values(
+            ["player", "game_order", "_row_order"], kind="mergesort"
+        )
+        counts = on_role_rows.groupby("player", sort=False).size()
+        eligible_on_role = counts[counts >= int(on_role_min_matches)].index
+        on_role_rows = on_role_rows[
+            on_role_rows["player"].isin(eligible_on_role)
+        ].copy()
+        on_role_info["n_rows_on_role"] = int(len(on_role_rows))
+        if not on_role_rows.empty:
+            on_role_rows["_seq"] = (
+                on_role_rows.groupby("player", sort=False).cumcount().astype(int)
+            )
+            on_role_rows["parity"] = np.where(
+                on_role_rows["_seq"].to_numpy() % 2 == 0, "even", "odd"
+            )
+            means = (
+                on_role_rows.groupby(["player", "parity"], sort=False)["score"]
+                .mean()
+                .unstack("parity")
+            )
+            for col in ("even", "odd"):
+                if col not in means.columns:
+                    means[col] = np.nan
+            means = means[["even", "odd"]].dropna()
+            n_on_role_players = int(len(means))
+            on_role_info["n_players"] = n_on_role_players
+            on_role_info["n_on_role_players"] = n_on_role_players
+            details["n_on_role_players"] = n_on_role_players
+            if n_on_role_players >= max(3, int(on_role_min_players)):
+                even_values = means["even"].to_numpy(dtype=float)
+                odd_values = means["odd"].to_numpy(dtype=float)
+                r_value = _pearson(even_values, odd_values)
+                rho_value = _spearman(even_values, odd_values)
+                on_role_info["r"] = r_value
+                on_role_info["spearman"] = rho_value
+                result["on_role_split_half_r"] = r_value
+                result["on_role_split_half_spearman"] = rho_value
+                if r_value is None:
+                    on_role_info["reason"] = "constant_half_scores"
+            else:
+                on_role_info["reason"] = (
+                    f"fewer_than_{max(3, int(on_role_min_players))}_on_role_players"
+                )
+        else:
+            on_role_info["reason"] = "no_players_with_enough_main_role_games"
+    else:
+        on_role_info["reason"] = "missing_position_column"
+
+    # --- Within-player win AUC (all games and main-role only) -------------
+    auc_info = details["within_player_win_auc"]
+    if resolved_win is None or not np.isfinite(work["win"].to_numpy(dtype=float)).any():
+        auc_info["reason"] = "missing_win_column"
+    else:
+        work_with_win = work.loc[work["win"].notna()].copy()
+        all_aucs: list[float] = []
+        role_aucs: list[float] = []
+        for player, group in work_with_win.groupby("player", sort=False):
+            y = (group["win"].to_numpy(dtype=float) > 0.5).astype(int)
+            s = group["score"].to_numpy(dtype=float)
+            if (
+                len(y) >= int(min_games_for_auc)
+                and int(y.sum()) >= int(min_wins_for_auc)
+                and int(len(y) - y.sum()) >= int(min_losses_for_auc)
+            ):
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        auc = float(roc_auc_score(y, s))
+                    if np.isfinite(auc):
+                        all_aucs.append(auc)
+                except ValueError:
+                    pass
+                if player in dominant_roles:
+                    role_mask = (
+                        group["position"].astype(str).to_numpy()
+                        == str(dominant_roles[player])
+                    )
+                    y_role = y[role_mask]
+                    s_role = s[role_mask]
+                    if (
+                        len(y_role) >= int(min_games_for_auc)
+                        and int(y_role.sum()) >= int(min_wins_for_auc)
+                        and int(len(y_role) - y_role.sum())
+                        >= int(min_losses_for_auc)
+                    ):
+                        try:
+                            with warnings.catch_warnings():
+                                warnings.simplefilter("ignore")
+                                auc_role = float(roc_auc_score(y_role, s_role))
+                            if np.isfinite(auc_role):
+                                role_aucs.append(auc_role)
+                        except ValueError:
+                            pass
+        if all_aucs:
+            arr = np.asarray(all_aucs, dtype=float)
+            auc_info["mean"] = _to_float_or_none(float(np.mean(arr)))
+            auc_info["median"] = _to_float_or_none(float(np.median(arr)))
+            auc_info["n_players"] = int(len(arr))
+            auc_info["n_players_for_within_auc"] = int(len(arr))
+            details["n_players_for_within_auc"] = int(len(arr))
+            result["within_player_win_auc"] = _to_float_or_none(float(np.mean(arr)))
+        else:
+            auc_info["reason"] = "no_eligible_players_for_within_auc"
+        if role_aucs:
+            role_arr = np.asarray(role_aucs, dtype=float)
+            auc_info["on_role_mean"] = _to_float_or_none(float(np.mean(role_arr)))
+            auc_info["on_role_median"] = _to_float_or_none(float(np.median(role_arr)))
+            auc_info["on_role_n_players"] = int(len(role_arr))
+            result["within_player_on_role_win_auc"] = _to_float_or_none(
+                float(np.mean(role_arr))
+            )
+        elif dominant_roles:
+            auc_info["on_role_reason"] = "no_eligible_players_for_on_role_within_auc"
+        else:
+            auc_info["on_role_reason"] = "missing_position_column"
+
+    details["metrics"] = {
+        key: _to_float_or_none(result.get(key))
+        for key in STABILITY_DIAGNOSTIC_METRICS
+    }
+    return result, details
 
 
 def compute_teammate_corr(
@@ -1141,6 +1631,17 @@ def evaluate_predictions(
     details["player_rank_spearman_role_adjusted"] = player_rank_details.get(
         "role_adjusted"
     )
+
+    # Within-player sensitivity (win AUC, score std) and main-role stability
+    # (autofill stats + on-role chronological Split-Half) on the same cohort.
+    diag_metrics, diag_details = compute_stability_diagnostics(
+        stability_split,
+        stab_score_series if stability_split is not None else None,
+        stab_frame,
+        win_col=win_name,
+    )
+    metrics.update(diag_metrics)
+    details["stability_diagnostics"] = diag_details
 
     # 4. Teammate independence --------------------------------------------
     mate_seed = int(teammate_seed if teammate_seed is not None else eval_seed)

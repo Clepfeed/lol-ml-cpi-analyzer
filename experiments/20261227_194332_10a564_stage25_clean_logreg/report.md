@@ -29,6 +29,13 @@
 |  | Adjacent-tier AUC | `adjacent_tier_auc` | 0.5002 |
 | 3. Split-Half Stability | Split-Half Pearson r | `split_half_r` | 0.1244 |
 |  | Split-Half Spearman ρ | `split_half_spearman` | 0.1577 |
+| 3b. Within-player / on-role diagnostics (stability) | Within-player win ROC-AUC | `within_player_win_auc` | 0.9509 |
+|  | Within-player on-role win ROC-AUC | `within_player_on_role_win_auc` | 0.9538 |
+|  | Within-player score std | `within_player_score_std` | 38.6942 |
+|  | On-role Split-Half Pearson r | `on_role_split_half_r` | 0.0266 |
+|  | On-role Split-Half Spearman ρ | `on_role_split_half_spearman` | 0.0063 |
+|  | Autofill rate (%) | `autofill_rate_pct` | 24.9824 |
+|  | Autofill score delta (off-role − main-role) | `autofill_score_delta` | -7.4821 |
 | 4. Teammate Independence | Teammate corr (≈0 honest) | `teammate_corr` | 0.8377 |
 |  | Within-tier teammate corr (≈0 honest) | `within_tier_teammate_corr` | 0.8377 |
 | 5. Teacher Fidelity (Student) | Teacher fidelity R² | `teacher_fidelity_r2` | — |
@@ -147,12 +154,30 @@
     "max_games_per_player": 38
   },
   "stability_reason": null,
-  "player_rank_spearman": -0.047086284213590936,
+  "player_rank_spearman": 0.14758513056872255,
   "player_rank_spearman_details": {
     "n_players": 151,
     "n_rows": 4259,
     "rank_col": "player_rank",
-    "reason": null
+    "reason": null,
+    "rank_alignment": "row_index_labels",
+    "role_col": "position",
+    "by_role": {
+      "MID": 0.11149430191986984,
+      "JUNGLE": 0.17375063039013092,
+      "BOTTOM": 0.04642119727198076,
+      "SUPPORT": 0.29523773783374696,
+      "TOP": 0.3036532608965658
+    },
+    "by_role_n_players": {
+      "MID": 45,
+      "JUNGLE": 31,
+      "BOTTOM": 23,
+      "SUPPORT": 20,
+      "TOP": 32
+    },
+    "role_adjusted": 0.17182540107840225,
+    "role_stratified_mean": 0.18611142566245883
   },
   "teammate": {
     "n_pairs": 10000,
@@ -183,8 +208,104 @@
     "stability_cohort_train_overlap": 0,
     "unknown_role_rows": 0,
     "excluded_stability_matches": 592
-  }
-}
+  },
+  "player_rank_spearman_by_role": {
+    "MID": 0.11149430191986984,
+    "JUNGLE": 0.17375063039013092,
+    "BOTTOM": 0.04642119727198076,
+    "SUPPORT": 0.29523773783374696,
+    "TOP": 0.3036532608965658
+  },
+  "player_rank_spearman_role_adjusted": 0.17182540107840225,
+  "stability_diagnostics": {
+    "reason": null,
+    "alignment": "row_index_labels",
+    "n_rows": 4259,
+    "n_players": 151,
+    "n_players_for_within_auc": 151,
+    "n_on_role_players": 120,
+    "params": {
+      "min_games_for_auc": 10,
+      "min_wins_for_auc": 3,
+      "min_losses_for_auc": 3,
+      "on_role_min_matches": 16,
+      "on_role_min_players": 3
+    },
+    "metrics": {
+      "within_player_win_auc": 0.9509031202232834,
+      "within_player_on_role_win_auc": 0.9538014865238971,
+      "within_player_score_std": 38.694236497479466,
+      "on_role_split_half_r": 0.026627140645485298,
+      "on_role_split_half_spearman": 0.0063268282519619405,
+      "autofill_rate_pct": 24.98239023244893,
+      "autofill_score_delta": -7.482075522160407
+    },
+    "within_player_win_auc": {
+      "mean": 0.9509031202232834,
+      "median": 0.9595141700404859,
+      "n_players": 151,
+      "n_players_for_within_auc": 151,
+      "on_role_mean": 0.9538014865238971,
+      "on_role_median": 0.9625,
+      "on_role_n_players": 145,
+      "reason": null
+    },
+    "within_player_score_std": {
+      "mean": 38.694236497479466,
+      "median": 39.04589670948126,
+      "overall_std": 39.70851864411607,
+      "ratio_mean_to_overall": 0.9744568122591776,
+      "n_players": 151,
+      "reason": null
+    },
+    "autofill": {
+      "dominant_role_counts": {
+        "BOTTOM": 23,
+        "JUNGLE": 31,
+        "MID": 45,
+        "SUPPORT": 20,
+        "TOP": 32
+      },
+      "autofill_rate_pct": 24.98239023244893,
+      "autofill_score_delta": -7.482075522160407,
+      "autofill_score_delta_median": -7.897425903152428,
+      "n_players_with_both": 134,
+      "n_rows_on_role": 3195,
+      "n_rows_off_role": 1064,
+      "reason": null
+    },
+    "on_role_split_half": {
+      "r": 0.026627140645485298,
+      "spearman": 0.0063268282519619405,
+      "n_players": 120,
+      "n_on_role_players": 120,
+      "n_rows_on_role": 2803,
+      "min_matches": 16,
+      "reason": null
+    }
+  },
+  "test_no_afk": {
+    "available": true,
+    "reason": null,
+    "n_rows": 9440,
+    "n_matches": 944,
+    "n_excluded_rows": 560,
+    "n_excluded_matches": 56,
+    "metrics": {
+      "win_roc_auc": 0.9371053576558461,
+      "win_logloss": 0.32075238522403354,
+      "win_brier": 0.09735222192180996,
+      "rank_spearman": -0.005448720524068289,
+      "adjacent_tier_auc": 0.5003407016326791,
+      "teammate_corr": 0.8407452416998613,
+      "within_tier_teammate_corr": 0.8407154319229095
+    },
+    "rank": {
+      "rank_level": "player_role",
+      "n_rank_rows": 9440,
+      "n_rank_players": 7635,
+      "adj
+...
 ```
 
 ## Конфигурация запуска

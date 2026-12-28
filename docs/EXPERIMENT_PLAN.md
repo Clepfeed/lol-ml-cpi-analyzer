@@ -149,7 +149,7 @@ Skill/Dual-Head до/после на том же `configs/pinned_eval_ids.json`.
 
 **Артефакты:** `02c_stage2_6_skill_and_diag.py`, `src/timeline_features.py`,
 `src/role_features.py`, `reports/stage2_6_summary.json`,
-`docs/STAGE2_6_REPORT.md`.
+`docs/STAGE2_6_REPORT.md`, `docs/STAGE2_6_FULL_REPORT.md`.
 
 - [x] Диагностика `player_rank_spearman = 0.0736`: 151 стабильных игроков
   распределены по всем 10 тирам и 5 ролям (не сидят в 1–2 тирах); причина —
@@ -175,6 +175,13 @@ Skill/Dual-Head до/после на том же `configs/pinned_eval_ids.json`.
   `stage26_skill_enhanced`, `stage26_dual_head_baseline` vs
   `stage26_dual_head_enhanced`; сравнение `rank_spearman`,
   `player_rank_spearman`, `split_half_r`, `within_tier_teammate_corr`.
+- [x] Диагностики внутри-игровой чувствительности и мейн-ролевой стабильности
+  (`within_player_win_auc`, `within_player_on_role_win_auc`,
+  `within_player_score_std`, `on_role_split_half_r/spearman`,
+  `autofill_rate_pct`, `autofill_score_delta`) в
+  `details["stability_diagnostics"]` и лидерборде; пересчитаны CPI, Stage 2.5
+  (ключевые модели) и Stage 2.6; сводный отчёт —
+  `docs/STAGE2_6_FULL_REPORT.md`.
 - [x] Синхронизированы `README.md`, `docs/EXPERIMENT_PLAN.md`,
   `docs/ANTI_LEAKAGE_RULES.md`; добавлен smoke-тест CLI
   `--refresh-stability-pin` на синтетическом parquet.

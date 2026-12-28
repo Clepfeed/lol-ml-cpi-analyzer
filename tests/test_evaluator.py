@@ -622,7 +622,13 @@ def test_evaluate_predictions_computes_all_five_metric_groups():
     assert set(result.metrics) == set(ALL_METRICS)
     for group, keys in METRIC_GROUPS.items():
         for key in keys:
-            assert result.metrics[key] is not None, f"{group}/{key} should be computed"
+            if group == "stability_diagnostics":
+                # This synthetic frame has no positions/autofill games; the
+                # new diagnostics are optional/None here (dedicated tests cover
+                # their values when position + mixed roles are present).
+                assert key in result.metrics
+            else:
+                assert result.metrics[key] is not None, f"{group}/{key} should be computed"
     assert result.metrics["win_roc_auc"] > 0.9
     assert result.metrics["rank_spearman"] > 0.8
     assert result.metrics["teacher_fidelity_r2"] > 0.7

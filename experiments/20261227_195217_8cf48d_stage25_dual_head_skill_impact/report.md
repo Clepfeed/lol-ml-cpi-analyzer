@@ -29,6 +29,13 @@
 |  | Adjacent-tier AUC | `adjacent_tier_auc` | 0.5601 |
 | 3. Split-Half Stability | Split-Half Pearson r | `split_half_r` | 0.8984 |
 |  | Split-Half Spearman ρ | `split_half_spearman` | 0.8947 |
+| 3b. Within-player / on-role diagnostics (stability) | Within-player win ROC-AUC | `within_player_win_auc` | 0.8744 |
+|  | Within-player on-role win ROC-AUC | `within_player_on_role_win_auc` | 0.8733 |
+|  | Within-player score std | `within_player_score_std` | 6.7353 |
+|  | On-role Split-Half Pearson r | `on_role_split_half_r` | 0.8566 |
+|  | On-role Split-Half Spearman ρ | `on_role_split_half_spearman` | 0.8372 |
+|  | Autofill rate (%) | `autofill_rate_pct` | 24.9824 |
+|  | Autofill score delta (off-role − main-role) | `autofill_score_delta` | -1.8720 |
 | 4. Teammate Independence | Teammate corr (≈0 honest) | `teammate_corr` | 0.7351 |
 |  | Within-tier teammate corr (≈0 honest) | `within_tier_teammate_corr` | 0.6036 |
 | 5. Teacher Fidelity (Student) | Teacher fidelity R² | `teacher_fidelity_r2` | — |
@@ -173,12 +180,30 @@
     "max_games_per_player": 38
   },
   "stability_reason": null,
-  "player_rank_spearman": 0.07362676380846163,
+  "player_rank_spearman": 0.8949993026173918,
   "player_rank_spearman_details": {
     "n_players": 151,
     "n_rows": 4259,
     "rank_col": "player_rank",
-    "reason": null
+    "reason": null,
+    "rank_alignment": "row_index_labels",
+    "role_col": "position",
+    "by_role": {
+      "MID": 0.8432049548198204,
+      "JUNGLE": 0.8445703156741333,
+      "BOTTOM": 0.9543798836992173,
+      "SUPPORT": 0.9000965904726287,
+      "TOP": 0.8943465343731678
+    },
+    "by_role_n_players": {
+      "MID": 45,
+      "JUNGLE": 31,
+      "BOTTOM": 23,
+      "SUPPORT": 20,
+      "TOP": 32
+    },
+    "role_adjusted": 0.8910601318019218,
+    "role_stratified_mean": 0.8873196558077934
   },
   "teammate": {
     "n_pairs": 10000,
@@ -281,20 +306,7 @@
       "val_win_brier": 0.15239104862142105,
       "val_rank_spearman": 0.39795787448839814,
       "val_adjacent_tier_auc": 0.54566,
-      "val_teammate_corr": 0.7614374743978941,
-      "val_within_tier_teammate_corr": 0.7024224439688448,
-      "val_score_mean": 56.17536563518548,
-      "val_score_std": 8.745176559616057,
-      "val_score_min": 35.65941678025817,
-      "val_score_max": 77.33679576780702
-    },
-    {
-      "alpha_impact": 0.7,
-      "alpha_skill": 0.30000000000000004,
-      "val_win_roc_auc": 0.88807584,
-      "val_win_logloss": 0.41886878932598937,
-      "val_win_brier": 0.13165881702094367,
-      "val_rank_spearman": 0.2986232058310858
+      "val_teammate_corr": 0.761437474397894
 ...
 ```
 

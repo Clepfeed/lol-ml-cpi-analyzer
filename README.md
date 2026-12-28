@@ -112,7 +112,7 @@ flowchart LR
 |---|---|---|---|
 | 1 | **Win / калибровка** (test) | `win_roc_auc`, `win_logloss`, `win_brier` | Насколько `win_prob` предсказывает победу и откалибрована. Для CPI вероятность получается Platt-калибровкой, обученной только на train. |
 | 2 | **Rank Discrimination** (test) | `rank_spearman`, `adjacent_tier_auc` | Spearman среднего скора игрока с рангом `Iron=1 … Challenger=10` и средний попарный ROC-AUC для соседних тиров. |
-| 3 | **Split-Half Stability** | `split_half_r`, `split_half_spearman` | Корреляция средних скоров игрока на чётных и нечётных по хронологии играх когорты `stability`. |
+| 3 | **Split-Half Stability** | `split_half_r`, `split_half_spearman` | Корреляция средних скоров игрока на чётных и нечётных по хронологии играх когорты `stability`. Дополнительно в `details["stability_diagnostics"]` и лидерборде: `within_player_win_auc` / `within_player_on_role_win_auc` (личный ROC-AUC побед vs поражений игрока, всего и на мейн-роли), `within_player_score_std`, `on_role_split_half_r` / `on_role_split_half_spearman`, `autofill_rate_pct` и `autofill_score_delta` (разброс и стабильность без автофиллов). |
 | 4 | **Teammate Independence** | `teammate_corr`, `within_tier_teammate_corr` | Корреляция скора игрока со средним скором его тиммейтов (без самого игрока). `within_tier_teammate_corr` дополнительно вычитает средний скор по `tier_label` (убирает общий тир матча) и показывает истинную независимость от силы команды в конкретном матче. В `details` пишутся `player_rank_spearman` (Spearman среднего скора игрока за stability-игры `>=20` с его `tier_numeric`), `player_rank_spearman_by_role` / `player_rank_spearman_role_adjusted`, `player_rank_spearman_skill_head` и `player_rank_spearman_dual_head`, а также `test_no_afk` — метрики на test-срезе без матчей с `had_afk_teammate == True` хотя бы у одного игрока. |
 | 5 | **Teacher Fidelity** (Student) | `teacher_fidelity_r2`, `teacher_fidelity_spearman` | Насколько Student воспроизводит `teacher_score`. Для не-Student моделей — `—`. |
 
@@ -561,6 +561,7 @@ lol-ml-cpi-analyzer/
 - [`docs/STAGE2_CLEAN_SKILL_REPORT.md`](docs/STAGE2_CLEAN_SKILL_REPORT.md) — Stage 2 на 5.5k: clean features, residual xG, Dual-Head, Double ML.
 - [`docs/STAGE2_5_20K_REPORT.md`](docs/STAGE2_5_20K_REPORT.md) — Stage 2.5 на 20k: 151 stability-игрок, early-clean, EBM, TreeSHAP, Double ML, scaling.
 - [`docs/STAGE2_6_REPORT.md`](docs/STAGE2_6_REPORT.md) — Stage 2.6: разгадка `0.0736`, AFK-фильтр, timeline 1..15 + role Z, метрики Skill/Dual-Head.
+- [`docs/STAGE2_6_FULL_REPORT.md`](docs/STAGE2_6_FULL_REPORT.md) — полный отчёт Stage 2.6 перед Stage 3: диагностика, все ключевые модели, within-player/on-role метрики, топ-15 признаков, критерии выхода.
 - [`docs/EXPERIMENT_PLAN.md`](docs/EXPERIMENT_PLAN.md) — план Stage 1 → Stage 4 и критерии выхода.
 - [`docs/EXPERIMENTS_LOG.md`](docs/EXPERIMENTS_LOG.md) — журнал всех запусков (включая исторические `SYNTHETIC DEMO`).
 - [`docs/ANTI_LEAKAGE_RULES.md`](docs/ANTI_LEAKAGE_RULES.md) — почему split по `match_id` и какие признаки запрещены.

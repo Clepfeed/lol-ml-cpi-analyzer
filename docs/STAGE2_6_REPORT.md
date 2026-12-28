@@ -8,6 +8,7 @@
 stability 3 408 матчей, 151 игрок, test/val не изменялись).
 **Единый прогон:** `python 02c_stage2_6_skill_and_diag.py --data data\player_match.parquet --timeline data\timeline_frames.parquet`
 **Сводка:** `reports/stage2_6_summary.json`.
+**Полный итоговый отчёт для Stage 3:** [`docs/STAGE2_6_FULL_REPORT.md`](STAGE2_6_FULL_REPORT.md).
 
 ---
 

@@ -264,10 +264,30 @@ def _metric_row(
         "model_name": name,
         "run_id": run.run_id,
         "win_roc_auc": run.result.metrics.get("win_roc_auc"),
+        "win_logloss": run.result.metrics.get("win_logloss"),
         "rank_spearman": run.result.metrics.get("rank_spearman"),
         "adjacent_tier_auc": run.result.metrics.get("adjacent_tier_auc"),
         "split_half_r": run.result.metrics.get("split_half_r"),
         "split_half_spearman": run.result.metrics.get("split_half_spearman"),
+        "within_player_win_auc": run.result.metrics.get(
+            "within_player_win_auc"
+        ),
+        "within_player_on_role_win_auc": run.result.metrics.get(
+            "within_player_on_role_win_auc"
+        ),
+        "within_player_score_std": run.result.metrics.get(
+            "within_player_score_std"
+        ),
+        "on_role_split_half_r": run.result.metrics.get(
+            "on_role_split_half_r"
+        ),
+        "on_role_split_half_spearman": run.result.metrics.get(
+            "on_role_split_half_spearman"
+        ),
+        "autofill_rate_pct": run.result.metrics.get("autofill_rate_pct"),
+        "autofill_score_delta": run.result.metrics.get(
+            "autofill_score_delta"
+        ),
         "teammate_corr": run.result.metrics.get("teammate_corr"),
         "within_tier_teammate_corr": run.result.metrics.get(
             "within_tier_teammate_corr"
@@ -1148,6 +1168,18 @@ def run_experiment(
                 plot_leaderboard_comparison(
                     comparison,
                     FIGURES_DIR / "leaderboard_comparison_stage2_6.png",
+                    metrics=[
+                        "win_roc_auc",
+                        "rank_spearman",
+                        "adjacent_tier_auc",
+                        "split_half_r",
+                        "on_role_split_half_r",
+                        "within_player_win_auc",
+                        "within_player_on_role_win_auc",
+                        "within_player_score_std",
+                        "teammate_corr",
+                        "within_tier_teammate_corr",
+                    ],
                     title="Stage 2.6: Skill Head timeline + role Z vs Stage 2.5",
                     subtitle=(
                         "Pinned Eval Set unchanged (1000 test matches, 151 stability players). "
@@ -1221,6 +1253,9 @@ def run_experiment(
                     ),
                     "player_rank_spearman_dual_head_details": run.result.details.get(
                         "player_rank_spearman_dual_head_details"
+                    ),
+                    "stability_diagnostics": run.result.details.get(
+                        "stability_diagnostics"
                     ),
                     "test_no_afk": run.result.details.get("test_no_afk"),
                 },
