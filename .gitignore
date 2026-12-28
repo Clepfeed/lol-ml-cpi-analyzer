@@ -10,6 +10,8 @@ data/*
 *.pkl
 experiments/**/artifacts/*.parquet
 experiments/**/artifacts/*.npz
+artifacts/stage3/preds_*.parquet
+stage3_colab_results.zip
 
 # Python caches / virtualenvs
 __pycache__/
