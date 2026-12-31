@@ -13,7 +13,7 @@ Edges ``(N, 10, 10, 7)`` are built from ``timeline_events`` and
 * symmetric assist collaboration count ``i <-> j``;
 * direct lane opponent indicator (1/0);
 * same-team indicator;
-* proximity / roam presence over minutes 0..15 (share of valid minutes with
+* proximity / roam presence over minutes 2..14 (share of valid minutes with
   distance ``<= 2500`` map units);
 * self-loop indicator.
 """
@@ -31,6 +31,7 @@ from src.features import (
     CLEAN_INDIVIDUAL_EARLY_NUMERIC,
     STAGE26_ROLE_Z_NUMERIC,
     STAGE26_TIMELINE_NUMERIC,
+    stage3_macro_feature_names,
 )
 from src.timeline_features import TIMELINE_EARLY_FEATURES
 
@@ -60,8 +61,8 @@ EDGE_FEATURE_NAMES: tuple[str, ...] = (
 )
 EDGE_FEATURE_DIM: int = len(EDGE_FEATURE_NAMES)  # 7
 PROXIMITY_RADIUS: float = 2500.0
-PROXIMITY_MIN_MINUTE: int = 1
-PROXIMITY_MAX_MINUTE: int = 15
+PROXIMITY_MIN_MINUTE: int = 2
+PROXIMITY_MAX_MINUTE: int = 14
 
 _CHAMP_TAG_CATEGORIES: tuple[str, ...] = (
     "Fighter",
@@ -127,8 +128,18 @@ class GraphTensors:
 # ---------------------------------------------------------------------------
 
 
-def graph_feature_columns() -> list[str]:
+def graph_feature_columns(df: pd.DataFrame | None = None) -> list[str]:
+    """Static clean/early/process features + optional present macro columns.
+
+    ``df`` is optional for backwards compatibility; when passed, Stage 3
+    macro columns (raw + role Z twins) are appended ONLY if present, so an
+    older snapshot without them yields the exact same static feature list.
+    """
     cols = list(GRAPH_FEATURE_NUMERIC)
+    if df is not None:
+        for col in stage3_macro_feature_names(df):
+            if col not in cols:
+                cols.append(col)
     assert_no_leaky_feature_names(cols)
     return cols
 
@@ -254,7 +265,7 @@ def compute_proximity_features(
     mid_to_idx: dict[str, int],
     pid_map: pd.DataFrame,
 ) -> np.ndarray:
-    """Pairwise proximity presence share over minutes 1..15 (<= 2500 units)."""
+    """Pairwise proximity presence share over minutes 2..14 (<= 2500 units)."""
     prox = np.zeros((n_matches, 10, 10), dtype=np.float32)
     if frames is None or frames.empty:
         prox[:, np.arange(10), np.arange(10)] = 1.0

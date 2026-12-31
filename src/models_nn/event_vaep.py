@@ -5,7 +5,9 @@ and real event tokens from ``timeline_events`` (CHAMPION_KILL,
 ELITE_MONSTER_KILL, BUILDING_KILL; ``time = timestamp_ms / 60000``).  Tokens
 are sorted by continuous time and processed by a causal Transformer encoder
 (lower-triangular attention mask), so logits for every token depend only on
-tokens at time ``<= t``.  Event-level tokens give exact ``delta_P`` around
+tokens at time ``<= t``.  Each token receives continuous time features
+``time_sin_cos(t_sec)`` plus ``delta_t_log`` (log gap to the previous token).
+Event-level tokens give exact ``delta_P`` around
 each event instead of mixing all events inside one minute.
 
 All normalizations are pointwise/per-token; nothing mixes statistics across
@@ -44,20 +46,47 @@ except Exception:  # pragma: no cover
 PADDING_TIME = 1.0e6
 
 
+def time_sin_cos(
+    t_sec: torch.Tensor,
+    freqs: torch.Tensor,
+) -> torch.Tensor:
+    """Continuous time encoding ``[sin(2π t_sec / P_j), cos(2π t_sec / P_j)]``."""
+    angles = t_sec.unsqueeze(-1) * freqs
+    return torch.cat([torch.sin(angles), torch.cos(angles)], dim=-1)
+
+
+def delta_t_log(
+    times_min: torch.Tensor,
+    valid: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """``log1p(delta_t)`` from the previous chronologically sorted token.
+
+    Uses only earlier/equal tokens (causal by construction).  First token and
+    padding/invalid tokens get 0.
+    """
+    dt = torch.zeros_like(times_min)
+    if times_min.shape[1] > 1:
+        step = (times_min[:, 1:] - times_min[:, :-1]).clamp(min=0.0)
+        prev_valid = valid[:, :-1] if valid is not None else torch.ones_like(step, dtype=torch.bool)
+        cur_valid = valid[:, 1:] if valid is not None else torch.ones_like(step, dtype=torch.bool)
+        dt[:, 1:] = torch.where(prev_valid & cur_valid, step, torch.zeros_like(step))
+    return torch.log1p(dt)
+
+
 class ContinuousTimeEncoding(nn.Module):
-    """Sinusoidal Fourier encoding of continuous minutes + linear projection."""
+    """Sinusoidal Fourier encoding of continuous time in seconds + projection."""
 
     def __init__(
         self,
         d_model: int,
         n_frequencies: int = 8,
-        min_period: float = 1.0 / 60.0,
-        max_period: float = 120.0,
+        min_period_sec: float = 1.0,
+        max_period_sec: float = 7200.0,
     ) -> None:
         super().__init__()
         self.n_frequencies = int(n_frequencies)
         periods = torch.as_tensor(
-            np.geomspace(float(min_period), float(max_period), int(n_frequencies)),
+            np.geomspace(float(min_period_sec), float(max_period_sec), int(n_frequencies)),
             dtype=torch.float32,
         )
         self.register_buffer("freqs", 2.0 * math.pi / periods)
@@ -66,8 +95,8 @@ class ContinuousTimeEncoding(nn.Module):
 
     def forward(self, times: torch.Tensor) -> torch.Tensor:
         # times: (...,) minutes; uses only each token's own timestamp.
-        angles = times.unsqueeze(-1) * self.freqs  # (..., F)
-        feats = torch.cat([torch.sin(angles), torch.cos(angles)], dim=-1)
+        t_sec = times * 60.0
+        feats = time_sin_cos(t_sec, self.freqs)
         return self.activation(self.proj(feats))
 
 
@@ -98,6 +127,7 @@ class CausalEventTransformer(nn.Module):
         self.time_encoding = ContinuousTimeEncoding(
             self.d_model, n_frequencies=n_time_frequencies
         )
+        self.delta_t_proj = nn.Linear(1, self.d_model)
         self.kind_embedding = nn.Embedding(2, self.d_model)
         self.input_norm = nn.LayerNorm(self.d_model)
         self.dropout = nn.Dropout(float(dropout))
@@ -145,8 +175,9 @@ class CausalEventTransformer(nn.Module):
         b, l = token_inputs.shape[:2]
         dev = token_inputs.device
         time_feat = self.time_encoding(times)
+        delta_feat = torch.nn.functional.gelu(self.delta_t_proj(delta_t_log(times, valid).unsqueeze(-1)))
         kind_feat = self.kind_embedding(kinds)
-        x = self.input_norm(token_inputs + time_feat + kind_feat)
+        x = self.input_norm(token_inputs + time_feat + delta_feat + kind_feat)
         x = self.dropout(x)
         # Invalid tokens are zeroed and masked as keys.
         x = x * valid.to(dtype=x.dtype).unsqueeze(-1)
@@ -533,9 +564,13 @@ def compute_event_transformer_attribution(
     net = np.zeros((n, 10), dtype=np.float32)
     early = np.zeros((n, 10), dtype=np.float32)
     late = np.zeros((n, 10), dtype=np.float32)
+    positive_plays = np.zeros((n, 10), dtype=np.float32)
+    blunders = np.zeros((n, 10), dtype=np.float32)
     frame_probs = np.zeros((n, t_frames), dtype=np.float32)
     frame_seen = np.zeros((n, t_frames), dtype=bool)
     event_delta: dict[tuple[int, int], float] = {}
+    event_blunder: dict[tuple[int, int], float] = {}
+    play_threshold = 1e-3
 
     for m in range(n):
         prev_p = 0.5
@@ -578,6 +613,10 @@ def compute_event_transformer_attribution(
             if abs(delta) > 1e-12:
                 contrib = np.concatenate([delta * share_blue, -delta * share_red]).astype(np.float32)
                 net[m] += contrib
+                positive_plays[m] += (contrib > play_threshold).astype(np.float32)
+                blunders[m] += (contrib < -play_threshold).astype(np.float32)
+                if kind == 1 and float(contrib.min()) < -play_threshold:
+                    event_blunder[(m, orig - t_frames)] = float(delta)
                 if t_val <= float(early_minute) + 1e-9:
                     early[m] += contrib
                 else:
@@ -586,9 +625,12 @@ def compute_event_transformer_attribution(
         "net": net,
         "early_15": early,
         "mid_late": late,
+        "positive_plays": positive_plays,
+        "blunders": blunders,
         "frame_probs": frame_probs,
         "frame_seen": frame_seen,
         "event_delta": event_delta,
+        "event_blunder": event_blunder,
     }
 
 
@@ -606,6 +648,7 @@ def build_event_eval_bar_examples(
     attr = compute_event_transformer_attribution(
         data, model, temperature, device=device
     )
+    lookup = _events_lookup(data.events_long)
     examples: list[dict[str, Any]] = []
     for m in match_indices:
         m = int(m)
@@ -615,12 +658,31 @@ def build_event_eval_bar_examples(
         timeline = pd.DataFrame(
             {"minute": minutes.astype(float), "win_prob": attr["frame_probs"][m, minutes]}
         )
+        events = list(select_eval_bar_events(data.events_long, m))
+        # Mark the event with the largest adverse own-team delta as "Blunder".
+        blunder_candidates = [
+            (pos, float(val))
+            for (mm, pos), val in attr.get("event_blunder", {}).items()
+            if int(mm) == m
+        ]
+        if blunder_candidates:
+            pos, delta = max(blunder_candidates, key=lambda kv: abs(kv[1]))
+            ev = lookup.get((m, int(pos)))
+            if ev is not None:
+                events.append(
+                    {
+                        "minute": float(ev["time_min"]),
+                        "label": "Blunder",
+                        "team": "blue" if delta < 0 else "red",
+                    }
+                )
+                events.sort(key=lambda e: e["minute"])
         # Ensure final probability from the last token is visible at match end.
         examples.append(
             {
                 "title": f"{title_prefix} · {data.match_ids[m]} (y={int(round(float(data.y[m])))})",
                 "timeline": timeline,
-                "events": select_eval_bar_events(data.events_long, m),
+                "events": events,
             }
         )
     return examples

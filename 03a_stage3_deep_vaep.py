@@ -193,7 +193,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
 
     print("[03a] loading causal minute/event tensors...")
     train_data = load_temporal_data(
-        frame, matches_for(train_idx), frames_path=paths["frames"], events_path=paths["events"], keep_event_records=False
+        frame, matches_for(train_idx), frames_path=paths["frames"], events_path=paths["events"], keep_event_records=True
     )
     val_data = load_temporal_data(
         frame, matches_for(val_idx), frames_path=paths["frames"], events_path=paths["events"], keep_event_records=True
@@ -262,7 +262,8 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
     ) -> dict[str, Any]:
         score_components: dict[str, dict[str, np.ndarray]] = {}
         win_probs: dict[str, np.ndarray] = {}
-        for split_name, idx in (("val", val_idx), ("test", test_idx), ("stability", stab_idx)):
+        record_splits = (("train", train_idx), ("val", val_idx), ("test", test_idx), ("stability", stab_idx))
+        for split_name, idx in record_splits:
             data = data_by_split[split_name]
             node_pos = data.node_row_pos
             attr = attr_by_split[split_name]
@@ -271,6 +272,8 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
                 ("net", "vaep_net_impact"),
                 ("early_15", "vaep_early_15"),
                 ("mid_late", "vaep_mid_late"),
+                ("positive_plays", "vaep_positive_plays"),
+                ("blunders", "vaep_blunders"),
             ):
                 full = _map_node_values_to_frame(len(frame), node_pos, attr[comp_key])
                 score_components.setdefault(comp_key, {})[split_name] = _aligned_values(full, idx)
@@ -284,15 +287,18 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
             win_prob=win_probs["val"],
         )
         # Save long predictions + manifest for Teacher/Student (main component).
+        all_split_keys = ("train", "val", "test", "stability")
         records = build_prediction_records(
             frame,
             model_name,
-            {"val": val_idx, "test": test_idx, "stability": stab_idx},
-            {k: score_components["net"][k] for k in ("val", "test", "stability")},
+            {"train": train_idx, "val": val_idx, "test": test_idx, "stability": stab_idx},
+            {k: score_components["net"][k] for k in all_split_keys},
             extra_columns={
-                "vaep_net_impact": {k: score_components["net"][k] for k in ("val", "test", "stability")},
-                "vaep_early_15": {k: score_components["early_15"][k] for k in ("val", "test", "stability")},
-                "vaep_mid_late": {k: score_components["mid_late"][k] for k in ("val", "test", "stability")},
+                "vaep_net_impact": {k: score_components["net"][k] for k in all_split_keys},
+                "vaep_early_15": {k: score_components["early_15"][k] for k in all_split_keys},
+                "vaep_mid_late": {k: score_components["mid_late"][k] for k in all_split_keys},
+                "vaep_positive_plays": {k: score_components["positive_plays"][k] for k in all_split_keys},
+                "vaep_blunders": {k: score_components["blunders"][k] for k in all_split_keys},
                 "win_prob": win_probs,
             },
         )
@@ -381,7 +387,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
                 "script": "03a_stage3_deep_vaep.py",
                 "model_type": model_type,
                 "score_col": "vaep_net_impact",
-                "component_cols": ["vaep_net_impact", "vaep_early_15", "vaep_mid_late"],
+                "component_cols": ["vaep_net_impact", "vaep_early_15", "vaep_mid_late", "vaep_positive_plays", "vaep_blunders"],
                 "val_metrics": val_metrics,
                 "test_metrics": runs[model_name].result.metrics,
                 "stability_details": {
@@ -422,10 +428,10 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
     gru_probs: dict[str, np.ndarray] = {}
     gru_match_probs: dict[str, np.ndarray] = {}
     gru_attrs: dict[str, dict[str, np.ndarray]] = {}
-    for split_name, data in (("val", val_data), ("test", test_data), ("stability", stab_data)):
+    gru_data_by_split = {"train": train_data, "val": val_data, "test": test_data, "stability": stab_data}
+    for split_name, data in gru_data_by_split.items():
         probs = predict_minute_probs(gru_model, data, temperature=gru_T, device=device)
         gru_probs[split_name] = probs
-        logits = np.log(np.clip(probs, 1e-7, 1 - 1e-7) / np.clip(1 - probs, 1e-7, 1))
         # final calibrated probability from last valid step
         last_idx = np.where(data.state_mask, np.arange(data.state_mask.shape[1])[None, :], -1).max(axis=1)
         last_idx = np.maximum(last_idx, 0)
@@ -458,13 +464,13 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
         "afk_train_filter": split_info["afk_train_filter"],
         "causality": "strictly causal (verified by tests: future steps > t do not change P(Win | S_<=t) within 1e-6)",
         "vaep_attribution": "delta_P_t credited to events in minute t; quiet minutes -> local per-role gold/xp growth",
-        "vaep_components": ["vaep_net_impact", "vaep_early_15", "vaep_mid_late"],
+        "vaep_components": ["vaep_net_impact", "vaep_early_15", "vaep_mid_late", "vaep_positive_plays", "vaep_blunders"],
     }
     summary["models"]["stage3_deep_vaep_gru"] = _evaluate_and_log(
         model_name="stage3_deep_vaep_gru",
         model_type="causal_gru_vaep",
         note="Stage 3A Deep-VAEP: causal GRU over minute states S_t, val temperature calibration, event/quiet attribution",
-        data_by_split={"val": val_data, "test": test_data, "stability": stab_data},
+        data_by_split=gru_data_by_split,
         attr_by_split=gru_attrs,
         match_probs_by_split=gru_match_probs,
         config=gru_cfg,
@@ -494,7 +500,8 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
     ev_model, ev_T = ev_res["model"], float(ev_res["temperature"])
     ev_match_probs: dict[str, np.ndarray] = {}
     ev_attrs: dict[str, dict[str, np.ndarray]] = {}
-    for split_name, data in (("val", val_data), ("test", test_data), ("stability", stab_data)):
+    ev_data_by_split = {"train": train_data, "val": val_data, "test": test_data, "stability": stab_data}
+    for split_name, data in ev_data_by_split.items():
         attr = compute_event_transformer_attribution(data, ev_model, ev_T, device=device)
         ev_attrs[split_name] = attr
         seq = predict_event_sequence(ev_model, data, device=device, batch_size=512)
@@ -531,13 +538,13 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
         "afk_train_filter": split_info["afk_train_filter"],
         "causality": "strictly causal: future tokens (> cutoff) do not change P(Win | tokens <= cutoff) within 1e-6",
         "vaep_attribution": "per-token delta_P: event tokens credited to exact event participants (eliminates within-minute mixing); frame tokens -> local role growth",
-        "vaep_components": ["vaep_net_impact", "vaep_early_15", "vaep_mid_late"],
+        "vaep_components": ["vaep_net_impact", "vaep_early_15", "vaep_mid_late", "vaep_positive_plays", "vaep_blunders"],
     }
     summary["models"]["stage3_vaep_event_transformer"] = _evaluate_and_log(
         model_name="stage3_vaep_event_transformer",
         model_type="causal_event_transformer_vaep",
         note="Stage 3A Event-VAEP: causal Transformer over continuous-time frame+event tokens with exact per-event delta_P",
-        data_by_split={"val": val_data, "test": test_data, "stability": stab_data},
+        data_by_split=ev_data_by_split,
         attr_by_split=ev_attrs,
         match_probs_by_split=ev_match_probs,
         config=ev_cfg,

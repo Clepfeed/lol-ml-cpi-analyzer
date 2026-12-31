@@ -213,12 +213,21 @@ def build_stage3_frame(
     train_idx = np.asarray(split.train_idx, dtype=int)
     train_mask = np.zeros(len(frame), dtype=bool)
     train_mask[train_idx] = True
+    # Stage 3: dynamically include optional 15+ macro columns (only if present
+    # in the snapshot) and fit their role Z-scores on train only.
+    from src.features import available_stage3_macro_features
+
+    macro_cols = list(available_stage3_macro_features(frame))
+    role_z_base = list(STAGE26_ROLE_Z_BASE) + [c for c in macro_cols if c not in STAGE26_ROLE_Z_BASE]
     frame, _role_z_info = add_role_z_features(
         frame,
-        base_columns=STAGE26_ROLE_Z_BASE,
+        base_columns=role_z_base,
         train_mask=train_mask,
         position_col="position",
     )
+    frame.attrs["stage3_macro_features"] = macro_cols
+    frame.attrs["stage3_role_z_base"] = role_z_base
+    frame.attrs["role_z_info"] = _role_z_info
     frame.attrs.update(df.attrs)
     return frame
 
@@ -237,7 +246,6 @@ def make_stage3_stability_split(
         frame,
         split,
         min_matches=int(min_matches),
-        min_players=int(min_players),
         cohort_col="cohort",
         cohort_value="stability",
         player_col="player_id",
@@ -575,6 +583,8 @@ def merge_on_split(
     base_rows: pd.DataFrame,
     preds: pd.DataFrame,
     column: str = "score",
+    *,
+    fill_na: bool = True,
 ) -> np.ndarray:
     """Align a long prediction table onto ``base_rows`` (match_id, player_id, split)."""
     left = base_rows[["match_id", "player_id", "split"]].copy()
@@ -588,7 +598,7 @@ def merge_on_split(
     if np.isnan(values).all():
         raise ValueError(f"Prediction column '{column}' is empty after merge")
     # Fill rare missing rows with the median so downstream metrics stay finite.
-    if np.isnan(values).any():
+    if fill_na and np.isnan(values).any():
         med = float(np.nanmedian(values))
         values = np.where(np.isnan(values), med, values)
     return values

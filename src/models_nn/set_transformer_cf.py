@@ -108,8 +108,8 @@ class SetTransformerCF(nn.Module):
         n_layers: int = 2,
         dropout: float = 0.1,
         role_dim: int = 8,
-        champ_dim: int = 16,
-        champ_dropout: float = 0.2,
+        champ_dim: int = 12,
+        champ_dropout: float = 0.15,
     ) -> None:
         super().__init__()
         self.n_features = int(n_features)

@@ -47,6 +47,7 @@ from src.features import (
     STAGE26_SKILL_HEAD_NUMERIC,
     build_preprocessor,
     prepare_feature_frame,
+    stage3_macro_feature_names,
 )
 from src.tracker import ExperimentTracker
 
@@ -266,8 +267,8 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
         records = build_prediction_records(
             frame,
             model_name,
-            {"val": val_idx, "test": test_idx, "stability": stab_idx},
-            {k: preds[k] for k in ("val", "test", "stability")},
+            {"train": train_idx, "val": val_idx, "test": test_idx, "stability": stab_idx},
+            {k: preds[k] for k in ("train", "val", "test", "stability")},
         )
         save_predictions(out_root, model_name, records)
         run = run_player_harness(
@@ -294,11 +295,18 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
             stability_min_matches=stability_min_eff,
         )
         m = run.result.metrics
+        wt_corr = m.get("within_tier_teammate_corr")
+        honesty_ok = wt_corr is not None and abs(float(wt_corr)) <= 0.15
+        if not honesty_ok:
+            warnings.warn(
+                f"[03c] {model_name}: within_tier_teammate_corr={wt_corr} exceeds 0.15 target"
+            )
         print(
             f"[{model_name}] rank_rho={format_metric(m.get('rank_spearman'))} "
             f"adj_auc={format_metric(m.get('adjacent_tier_auc'))} "
             f"split_half_r={format_metric(m.get('split_half_r'))} "
-            f"within_tier={format_metric(m.get('within_tier_teammate_corr'))} "
+            f"within_tier={format_metric(wt_corr)} "
+            f"(<=0.15: {honesty_ok}) "
             f"player_rank={format_metric(run.result.details.get('player_rank_spearman'))}"
         )
         register_manifest(
@@ -311,6 +319,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
                 "score_col": "score",
                 "val_metrics": val_metrics,
                 "test_metrics": run.result.metrics,
+                "within_tier_teammate_corr_target_0_15": bool(honesty_ok),
                 "stability_details": {
                     "player_rank_spearman": run.result.details.get("player_rank_spearman"),
                     "within_player_win_auc": run.result.metrics.get("within_player_win_auc"),
@@ -322,11 +331,15 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
                 "config": config,
             },
         )
-        return {"run": run, "val_metrics": val_metrics}
+        return {"run": run, "val_metrics": val_metrics, "within_tier_target_ok": bool(honesty_ok)}
 
     # --- Feature matrices -------------------------------------------------
+    macro_cols = [c for c in stage3_macro_feature_names(frame) if c not in STAGE26_SKILL_HEAD_NUMERIC]
+    enhanced_numeric = list(STAGE26_SKILL_HEAD_NUMERIC) + macro_cols
+    enhanced_features = list(STAGE26_SKILL_HEAD_FEATURES) + macro_cols
+    print(f"[03c] optional Stage 3 macro features present: {macro_cols}")
     regimes = {
-        "enhanced": (list(STAGE26_SKILL_HEAD_FEATURES), list(STAGE26_SKILL_HEAD_NUMERIC), list(SKILL_HEAD_CATEGORICAL)),
+        "enhanced": (enhanced_features, enhanced_numeric, list(SKILL_HEAD_CATEGORICAL)),
         "clean_individual": (list(CLEAN_INDIVIDUAL_FEATURES), list(CLEAN_INDIVIDUAL_NUMERIC), list(CLEAN_INDIVIDUAL_CATEGORICAL)),
     }
     X_dense: dict[str, dict[str, np.ndarray]] = {}
@@ -377,7 +390,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
     )
     pred_enh = {
         split_name: np.asarray(model_enh.predict(X_dense["enhanced"][split_name]), dtype=float).reshape(-1)
-        for split_name in ("val", "test", "stability")
+        for split_name in ("train", "val", "test", "stability")
     }
     enh_cfg = {
         "experiment_name": STAGE3_EXPERIMENT_NAME,
@@ -388,6 +401,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
             "raw_features": regimes["enhanced"][0],
             "numeric": regimes["enhanced"][1],
             "categorical": regimes["enhanced"][2],
+            "optional_macro_features_present": macro_cols,
             "target": "tier_numeric (target only, never in X)",
             "excluded": "team totals, outcome proxies, tier as feature",
         },
@@ -435,7 +449,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
     )
     pred_clean = {
         split_name: np.asarray(model_clean.predict(X_dense["clean_individual"][split_name]), dtype=float).reshape(-1)
-        for split_name in ("val", "test", "stability")
+        for split_name in ("train", "val", "test", "stability")
     }
     clean_cfg = {
         "experiment_name": STAGE3_EXPERIMENT_NAME,
@@ -485,6 +499,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
             X_dense["enhanced"]["train"],
             y_train,
             {
+                "train": X_dense["enhanced"]["train"],
                 "val": X_dense["enhanced"]["val"],
                 "test": X_dense["enhanced"]["test"],
                 "stability": X_dense["enhanced"]["stability"],

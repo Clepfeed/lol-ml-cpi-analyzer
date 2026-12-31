@@ -26,6 +26,7 @@ from src.features import (
     STAGE26_TIMELINE_NUMERIC,
     assert_no_leaky_columns,
     assert_no_team_or_outcome_proxies,
+    stage3_macro_feature_names,
 )
 
 from .deep_vaep import resolve_device, set_torch_seed
@@ -47,22 +48,44 @@ STUDENT_FEATURE_NAMES: tuple[str, ...] = STUDENT_NUMERIC_FEATURES + STUDENT_ROLE
 assert_no_leaky_feature_names(STUDENT_NUMERIC_FEATURES)
 
 
+def student_feature_columns(frame: pd.DataFrame | None = None) -> list[str]:
+    """Flat single-player feature names, including optional present macros.
+
+    Static columns are always kept; Stage 3 macro columns (raw and their role
+    Z-score twins) are appended ONLY when present in ``frame`` -> safe fallback
+    for older snapshots without them.
+    """
+    static = list(STUDENT_NUMERIC_FEATURES)
+    extra = [
+        c
+        for c in stage3_macro_feature_names(frame)
+        if c not in static
+    ] if frame is not None else []
+    return static + extra + list(STUDENT_ROLE_FEATURES)
+
+
 def build_student_features(frame: pd.DataFrame) -> tuple[np.ndarray, list[str]]:
-    """Flat per-player matrix (numeric flat columns + one-hot role)."""
+    """Flat per-player matrix (numeric flat columns + one-hot role).
+
+    Only flat columns from this single row are read; no teammates, no other
+    matches, no raw timelines.  Optional Stage 3 macro columns are included
+    dynamically when present in the frame.
+    """
+    names = student_feature_columns(frame)
     n = len(frame)
-    cols = len(STUDENT_NUMERIC_FEATURES) + len(STUDENT_ROLE_FEATURES)
-    out = np.zeros((n, cols), dtype=np.float32)
-    for j, name in enumerate(STUDENT_NUMERIC_FEATURES):
-        if name in frame.columns:
-            out[:, j] = pd.to_numeric(frame[name], errors="coerce").to_numpy(dtype=np.float32)
+    out = np.zeros((n, len(names)), dtype=np.float32)
+    for j, name in enumerate(names):
+        if name in STUDENT_ROLE_FEATURES or name not in frame.columns:
+            continue
+        out[:, j] = pd.to_numeric(frame[name], errors="coerce").to_numpy(dtype=np.float32)
     if "position" in frame.columns:
         role = frame["position"].astype(str).str.strip().str.upper().to_numpy()
     else:
         role = np.full(n, "", dtype=object)
-    offset = len(STUDENT_NUMERIC_FEATURES)
+    offset = len(names) - len(STUDENT_ROLE_FEATURES)
     for k, name in enumerate(ROLE_ORDER):
         out[:, offset + k] = (role == name).astype(np.float32)
-    return out, list(STUDENT_FEATURE_NAMES)
+    return out, names
 
 
 def fit_feature_preprocessor(X: Any) -> dict[str, np.ndarray]:

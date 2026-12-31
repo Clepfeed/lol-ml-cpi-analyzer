@@ -158,12 +158,17 @@ def evaluate_teacher_candidate(
 
 
 DEFAULT_TEACHER_CONTROLS: dict[str, float] = {
-    "max_abs_within_tier_teammate_corr": 0.30,
-    "min_within_player_win_auc": 0.55,
-    "min_on_role_split_half_r": 0.70,
-    "min_player_rank_spearman": 0.70,
+    "max_abs_within_tier_teammate_corr": 0.25,
+    "min_within_player_win_auc": 0.80,
+    "min_on_role_split_half_r": 0.80,
+    "min_player_rank_spearman": 0.88,
+    "min_rank_spearman": 0.55,
     "min_split_half_r": 0.70,
 }
+
+TEACHER_SCORE_CENTER: float = 56.0
+TEACHER_SCORE_SCALE: float = 12.0
+TEACHER_SCORE_CLIP: tuple[float, float] = (0.0, 100.0)
 
 
 def check_teacher_controls(
@@ -181,11 +186,157 @@ def check_teacher_controls(
         ("within_player_win_auc", "min_within_player_win_auc", "ge"),
         ("on_role_split_half_r", "min_on_role_split_half_r", "ge"),
         ("player_rank_spearman", "min_player_rank_spearman", "ge"),
+        ("val_rank_spearman", "min_rank_spearman", "ge"),
         ("split_half_r", "min_split_half_r", "ge"),
     ):
         value = _safe_float(metrics.get(key))
         checks[key] = value is not None and value >= float(th[threshold_key])
     return {"checks": checks, "all_passed": bool(all(checks.values())), "pass_count": int(sum(checks.values())), "thresholds": th}
+
+
+def fit_teacher_score_scaler(
+    z_val: Any,
+    *,
+    center: float = TEACHER_SCORE_CENTER,
+    scale: float = TEACHER_SCORE_SCALE,
+) -> dict[str, float]:
+    """Fit monotone 0..100 scaling (mean ~56) on val teacher z-scores."""
+    mean, std = fit_zscore(z_val)
+    return {
+        "z_mean": float(mean),
+        "z_std": float(std),
+        "center": float(center),
+        "scale": float(scale),
+        "clip_min": float(TEACHER_SCORE_CLIP[0]),
+        "clip_max": float(TEACHER_SCORE_CLIP[1]),
+    }
+
+
+def apply_teacher_score_scaler(values: Any, scaler: Mapping[str, float]) -> np.ndarray:
+    arr = np.asarray(values, dtype=float)
+    z = (arr - float(scaler["z_mean"])) / (float(scaler["z_std"]) if abs(float(scaler["z_std"])) > 1e-8 else 1.0)
+    out = float(scaler["center"]) + float(scaler["scale"]) * z
+    return np.clip(out, float(scaler["clip_min"]), float(scaler["clip_max"])).astype(np.float32)
+
+
+_PARETO_MAX_KEYS: tuple[str, ...] = (
+    "val_rank_spearman",
+    "val_adjacent_tier_auc",
+    "val_win_auc",
+    "within_player_win_auc",
+    "on_role_split_half_r",
+    "player_rank_spearman",
+    "split_half_r",
+)
+
+
+def compute_teacher_pareto_front(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Non-dominated weight candidates over the multi-objective metric vector.
+
+    Objectives: maximize rank / adjacent-tier / win AUC / within-player win
+    AUC / on-role split-half r / player-rank Spearman / split-half r and
+    minimize ``|within_tier_teammate_corr|``.
+    """
+    def vec(row: Mapping[str, Any]) -> np.ndarray | None:
+        wt = _safe_float(row.get("val_within_tier_teammate_corr"))
+        vals = []
+        for key in _PARETO_MAX_KEYS:
+            v = _safe_float(row.get(key))
+            if v is None:
+                return None
+            vals.append(v)
+        if wt is None:
+            return None
+        vals.append(-abs(wt))
+        return np.asarray(vals, dtype=float)
+
+    vectors = [vec(r) for r in rows]
+    front: list[dict[str, Any]] = []
+    for i, row in enumerate(rows):
+        vi = vectors[i]
+        if vi is None:
+            continue
+        dominated = False
+        for j, vj in enumerate(vectors):
+            if i == j or vj is None:
+                continue
+            if np.all(vj >= vi - 1e-12) and np.any(vj > vi + 1e-12):
+                dominated = True
+                break
+        if not dominated:
+            front.append(dict(row))
+    return front
+
+
+def short_match_slice_metrics(
+    frame: pd.DataFrame,
+    idx: Any,
+    scores: Any,
+    *,
+    max_duration_sec: float = 22.0 * 60.0,
+    win_prob: Any = None,
+) -> dict[str, Any]:
+    """Evaluate a model on short matches only (``duration < 22m``)."""
+    idx = np.asarray(idx, dtype=int)
+    scores = np.asarray(scores, dtype=float)
+    out: dict[str, Any] = {
+        "definition": f"duration_seconds < {int(max_duration_sec)} (22m)",
+        "n_rows": 0,
+        "n_matches": 0,
+        "mean_score": None,
+        "score_std": None,
+    }
+    if "duration_seconds" not in frame.columns:
+        out["reason"] = "missing_duration_seconds"
+        return out
+    dur = pd.to_numeric(
+        frame.iloc[idx].get("duration_seconds"), errors="coerce"
+    ).to_numpy(dtype=float)
+    sel = np.isfinite(dur) & (dur < float(max_duration_sec))
+    if not int(sel.sum()):
+        out["reason"] = "no_short_matches"
+        return out
+    sub_idx = idx[sel]
+    sub_scores = scores[sel]
+    sub = frame.iloc[sub_idx].copy().reset_index(drop=True)
+    out["n_rows"] = int(len(sub))
+    out["n_matches"] = int(sub["match_id"].nunique()) if "match_id" in sub.columns else 0
+    out["short_share_pct"] = float(100.0 * len(sub) / max(len(idx), 1))
+    out["mean_score"] = _safe_float(float(np.mean(sub_scores)))
+    out["score_std"] = _safe_float(float(np.std(sub_scores)))
+    sub_win = None
+    if win_prob is not None:
+        wp = np.asarray(win_prob, dtype=float)
+        if len(wp) == len(idx):
+            sub_win = wp[sel]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            result = evaluate_predictions(
+                "teacher_short_slice",
+                sub,
+                sub_scores,
+                win_prob=sub_win,
+                rank_col="player_rank",
+                tier_col="tier_label",
+                player_col="player_id",
+                match_col="match_id",
+                team_col="team_id",
+                stability_min_matches=10_000,
+                train_match_ids=None,
+            )
+            for key in (
+                "win_roc_auc",
+                "win_brier",
+                "rank_spearman",
+                "adjacent_tier_auc",
+                "teammate_corr",
+                "within_tier_teammate_corr",
+            ):
+                out[key] = _safe_float(result.metrics.get(key))
+        except Exception as exc:
+            out["reason"] = f"eval_failed: {type(exc).__name__}: {exc}"
+    return out
 
 
 def _composite(metrics: Mapping[str, Any]) -> float:
@@ -277,10 +428,12 @@ def select_teacher_blend(
         split: sum(float(weights[name]) * z[name][split] for name in names)
         for split in ("val", "test", "stability")
     }
+    pareto_front = compute_teacher_pareto_front(rows)
     if verbose:
         print(
             f"[teacher] selected weights={weights} controls_all_passed="
-            f"{best['controls']['all_passed']} pass_count={best['controls']['pass_count']}/5"
+            f"{best['controls']['all_passed']} pass_count={best['controls']['pass_count']}/"
+            f"{len(best['controls']['checks'])} pareto_front={len(pareto_front)}"
         )
     return {
         "component_names": names,
@@ -291,6 +444,7 @@ def select_teacher_blend(
         "selected_metrics": best["metrics"],
         "selected_controls": best["controls"],
         "candidates": rows,
+        "pareto_front": pareto_front,
         "thresholds": best["controls"]["thresholds"],
     }
 

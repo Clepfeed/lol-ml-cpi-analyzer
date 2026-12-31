@@ -29,6 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 from src.evaluator import LEADERBOARD_COLUMNS, load_leaderboard, update_leaderboard
 from src.models_nn.deep_vaep import (
     CausalGRUVAEP,
+    build_gru_eval_bar_examples,
+    compute_vaep_attribution_from_minute_probs,
+    plot_eval_bar_examples,
     prefix_win_probs,
 )
 from src.models_nn.edge_graph_shapley import (
@@ -38,11 +41,29 @@ from src.models_nn.edge_graph_shapley import (
 )
 from src.models_nn.event_vaep import (
     CausalEventTransformer,
+    compute_event_transformer_attribution,
+    delta_t_log,
     prefix_probs_event,
+    time_sin_cos,
 )
-from src.models_nn.graph_data import build_graph_tensors
+from src.models_nn.graph_cf import (
+    EdgeBiasedGraphTransformer as GraphCFEdgeModel,
+    SetTransformerCF as GraphCFSetModel,
+    build_graph_tensors as graph_cf_build_graph_tensors,
+)
+from src.models_nn.graph_data import (
+    PROXIMITY_MAX_MINUTE,
+    PROXIMITY_MIN_MINUTE,
+    build_graph_tensors,
+    graph_feature_columns,
+)
 from src.models_nn.set_transformer_cf import SetTransformerCF, compute_cf_impacts
 from src.models_nn.stage3_common import ROLE_ORDER, STAGE3_EXPERIMENT_NAME
+from src.models_nn.student_export import (
+    benchmark_numpy_inference as export_benchmark_numpy_inference,
+    predict_student_mlp_with_denorm as export_predict_with_denorm,
+    predict_tiny_mlp_numpy as export_predict_tiny_mlp_numpy,
+)
 from src.models_nn.student_mlp import (
     STUDENT_FEATURE_NAMES,
     TinyMLP,
@@ -52,18 +73,33 @@ from src.models_nn.student_mlp import (
     predict_student_mlp_with_denorm,
     predict_tiny_mlp_numpy,
     predict_tiny_mlp_torch,
+    student_feature_columns,
 )
 from src.models_nn.tabm_lite import TabMLiteRegressor
 from src.models_nn.temporal_data import (
     EVENT_FEATURE_DIM,
     STATE_DIM,
     build_temporal_arrays,
+    load_temporal_data,
 )
 from src.models_nn.teacher import (
-    apply_zscore,
+    DEFAULT_TEACHER_CONTROLS,
+    apply_teacher_score_scaler,
+    check_teacher_controls,
+    compute_teacher_pareto_front,
+    fit_teacher_score_scaler,
     fit_zscore,
+    apply_zscore,
+    short_match_slice_metrics,
     simplex_grid,
     student_teacher_fidelity,
+)
+from src.features import (
+    STAGE3_MACRO_CANDIDATES,
+    assert_no_leaky_columns,
+    assert_no_team_or_outcome_proxies,
+    available_stage3_macro_features,
+    stage3_macro_feature_names,
 )
 from src.tracker import (
     DEFAULT_LOG_TEMPLATE,
@@ -228,7 +264,7 @@ def test_temporal_and_graph_builder_smoke(synth_bundle):
     pm, frames, events = synth_bundle
     data = build_temporal_arrays(pm, frames, events, ["M1", "M2"], keep_event_records=True)
     assert data.states.shape == (2, 6, STATE_DIM)
-    assert data.states.shape[-1] == 53
+    assert data.states.shape[-1] == 58
     assert data.event_features.shape[-1] == EVENT_FEATURE_DIM
     assert data.event_features.shape[1] >= 4
     assert data.event_mask.sum() == 8  # 4 events per match
@@ -708,3 +744,329 @@ def test_colab_notebook_structure_and_python_syntax():
         nbformat.validate(nb)
     except ImportError:
         pass
+
+
+# ---------------------------------------------------------------------------
+# 12. Dynamic Stage 3 macro columns (15+): present -> used, absent -> fallback
+# ---------------------------------------------------------------------------
+
+
+def test_stage3_macro_features_dynamic_and_safe_fallback():
+    assert len(STAGE3_MACRO_CANDIDATES) >= 15
+    # No forbidden / leaky macro candidates.
+    assert_no_leaky_columns(STAGE3_MACRO_CANDIDATES)
+    assert_no_team_or_outcome_proxies(STAGE3_MACRO_CANDIDATES)
+
+    base = pd.DataFrame(
+        {
+            "position": ["TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT"],
+            "cspm": [7.0, 6.0, 8.0, 8.5, 1.5],
+        }
+    )
+    assert available_stage3_macro_features(base) == ()
+    assert stage3_macro_feature_names(base) == ()
+    x0, names0 = build_student_features(base)
+    assert names0 == list(STUDENT_FEATURE_NAMES)
+    assert x0.shape == (5, len(STUDENT_FEATURE_NAMES))
+    assert graph_feature_columns(base) == graph_feature_columns()
+
+    macro_cols = [
+        "mid_lane_15m_plus_pct",
+        "side_lane_15m_plus_pct",
+        "core_teamfights_presence_pct",
+        "overextend_fights_skipped_count",
+        "objective_setup_rate_pct",
+    ]
+    with_macro = base.copy()
+    for col in macro_cols:
+        with_macro[col] = np.arange(len(base), dtype=float) + 1.0
+        with_macro[f"{col}_role_z"] = np.linspace(-1.0, 1.0, len(base))
+    present = available_stage3_macro_features(with_macro)
+    assert set(macro_cols).issubset(set(present))
+    dyn_names = stage3_macro_feature_names(with_macro)
+    for col in macro_cols:
+        assert col in dyn_names and f"{col}_role_z" in dyn_names
+    x1, names1 = build_student_features(with_macro)
+    assert names1 == student_feature_columns(with_macro)
+    assert len(names1) == len(STUDENT_FEATURE_NAMES) + 2 * len(macro_cols)
+    assert x1.shape == (len(base), len(names1))
+    # Values are read from the single row's macro columns.
+    idx = names1.index("core_teamfights_presence_pct")
+    assert np.allclose(x1[:, idx], with_macro["core_teamfights_presence_pct"].to_numpy())
+    graph_cols = graph_feature_columns(with_macro)
+    for col in macro_cols:
+        assert col in graph_cols and f"{col}_role_z" in graph_cols
+        assert col not in graph_feature_columns()
+
+    # Partial presence (only some new columns) is handled gracefully.
+    partial = base.copy()
+    partial["objective_setup_rate_pct"] = np.arange(len(base), dtype=float)
+    assert available_stage3_macro_features(partial) == ("objective_setup_rate_pct",)
+
+
+# ---------------------------------------------------------------------------
+# 13. Event-VAEP continuous time encoding (time_sin_cos + delta_t_log)
+# ---------------------------------------------------------------------------
+
+
+def test_event_time_encoding_and_delta_t_log_causality():
+    torch.manual_seed(21)
+    freqs = torch.tensor([2.0 * np.pi / 60.0, 2.0 * np.pi / 600.0], dtype=torch.float32)
+    t_sec = torch.tensor([[0.0, 15.0, 90.0]], dtype=torch.float32)
+    enc = time_sin_cos(t_sec, freqs)
+    assert enc.shape == (1, 3, 4)
+    assert torch.all(enc.abs() <= 1.0 + 1e-6)
+
+    times = torch.tensor([[1.0, 1.5, 3.0, 5.0]], dtype=torch.float32)
+    valid = torch.ones_like(times, dtype=torch.bool)
+    dlog = delta_t_log(times, valid)
+    assert dlog.shape == times.shape
+    assert float(dlog[0, 0]) == 0.0
+    assert torch.allclose(dlog[0, 1:], torch.log1p(torch.tensor([0.5, 1.5, 2.0])))
+    # Changing future timestamps must not change earlier delta_t_log values.
+    times2 = times.clone()
+    times2[0, 2:] = torch.tensor([3.5, 9.0])
+    assert torch.allclose(delta_t_log(times2, valid)[:, :2], dlog[:, :2], atol=1e-6)
+
+
+# ---------------------------------------------------------------------------
+# 14. VAEP positive_plays / blunders components (GRU + Event Transformer)
+# ---------------------------------------------------------------------------
+
+
+def test_vaep_eval_bar_examples_with_blunder(tmp_path, synth_bundle):
+    pm, frames, events = synth_bundle
+    data = build_temporal_arrays(pm, frames, events, ["M1", "M2"], keep_event_records=True)
+    probs = np.full(data.states.shape[:2], 0.6, dtype=np.float32)
+    probs[:, 3:] = 0.4
+    examples = build_gru_eval_bar_examples(data, probs, [0])
+    assert len(examples) == 1
+    assert any(ev["label"] == "Blunder" for ev in examples[0]["events"])
+    out = plot_eval_bar_examples(examples, tmp_path / "vaep_eval_bar_examples.png")
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_vaep_attribution_positive_plays_and_blunders(synth_bundle):
+    pm, frames, events = synth_bundle
+    data = build_temporal_arrays(pm, frames, events, ["M1", "M2"], keep_event_records=True)
+    probs = np.array(
+        [
+            [0.5, 0.62, 0.58, 0.71, 0.55, 0.90],
+            [0.5, 0.44, 0.49, 0.35, 0.40, 0.10],
+        ],
+        dtype=np.float32,
+    )
+    attr = compute_vaep_attribution_from_minute_probs(data, probs)
+    for key in ("net", "early_15", "mid_late", "positive_plays", "blunders"):
+        assert key in attr
+        assert attr[key].shape == (2, 10)
+        assert np.all(np.isfinite(attr[key]))
+    assert float(attr["positive_plays"].sum()) > 0.0
+    assert float(attr["blunders"].sum()) > 0.0
+    assert float(attr["positive_plays"].min()) >= 0.0
+    assert float(attr["blunders"].min()) >= 0.0
+
+    torch.manual_seed(23)
+    model = CausalEventTransformer(
+        state_dim=STATE_DIM, event_dim=EVENT_FEATURE_DIM, d_model=16, n_heads=2, n_layers=1, dropout=0.0
+    ).eval()
+    ev_attr = compute_event_transformer_attribution(data, model, 1.0, device="cpu")
+    for key in ("net", "early_15", "mid_late", "positive_plays", "blunders", "event_blunder"):
+        assert key in ev_attr
+    for key in ("net", "early_15", "mid_late", "positive_plays", "blunders"):
+        assert ev_attr[key].shape == (2, 10)
+        assert np.all(np.isfinite(ev_attr[key]))
+    assert float(ev_attr["positive_plays"].min()) >= 0.0
+    assert float(ev_attr["blunders"].min()) >= 0.0
+
+
+# ---------------------------------------------------------------------------
+# 15. Graph edges: proximity computed only over minutes 2..14
+# ---------------------------------------------------------------------------
+
+
+def test_graph_edge_proximity_minutes_2_to_14(synth_bundle):
+    assert (PROXIMITY_MIN_MINUTE, PROXIMITY_MAX_MINUTE) == (2, 14)
+    pm, frames, events = synth_bundle
+    fr = frames.copy()
+    # Minutes 0..1 artificially close for everyone, minutes >= 2 far apart.
+    early = fr["minute"] <= 1
+    fr.loc[early, "pos_x"] = 0.0
+    fr.loc[early, "pos_y"] = 0.0
+    late = fr["minute"] >= 2
+    fr.loc[late, "pos_x"] = 1000.0
+    fr.loc[late, "pos_y"] = 1000.0
+    fr.loc[late & (fr["participant_id"] == 1), "pos_x"] = 9000.0
+    fr.loc[late & (fr["participant_id"] == 1), "pos_y"] = 9000.0
+    gt = build_graph_tensors(
+        pm,
+        ["M1", "M2"],
+        frames=fr,
+        events=events,
+        feature_columns=["f1"],
+        attrs_table=pd.DataFrame(),
+        champion_vocab={1: 1},
+    )
+    # Node 0 (participant 1) vs node 1 (participant 2) are far in minutes 2..5.
+    assert float(gt.edge[0, 0, 1, 5]) == 0.0
+    # Self proximity remains 1.
+    assert float(gt.edge[0, 0, 0, 5]) == 1.0
+    assert gt.edge.shape[-3:-1] == (10, 10)
+
+
+# ---------------------------------------------------------------------------
+# 16. Edge-Graph Shapley with role-baseline coalition profiles
+# ---------------------------------------------------------------------------
+
+
+def test_edge_graph_shapley_role_baseline_efficiency():
+    torch.manual_seed(31)
+    model = EdgeBiasedGraphTransformer(
+        n_features=5, n_champs=4, edge_dim=4, d_model=16, n_heads=2, n_layers=1, dropout=0.0
+    ).eval()
+    n = 2
+    x = torch.randn(n, 10, 5)
+    role = torch.arange(5).repeat(2).unsqueeze(0).expand(n, 10).clone()
+    champ = torch.randint(0, 4, (n, 10))
+    edge = torch.rand(n, 10, 10, 4)
+    baseline_x = torch.randn(5, 5).numpy().astype(np.float32)
+    baseline_champ = np.arange(5, dtype=np.int64)
+    res = monte_carlo_shapley(
+        model,
+        x.numpy().astype(np.float32),
+        role.numpy().astype(np.int64),
+        champ.numpy().astype(np.int64),
+        edge.numpy().astype(np.float32),
+        m_permutations=5,
+        seed=3,
+        device="cpu",
+        chunk_matches=2,
+        max_coalition_batch=48,
+        baseline_x=baseline_x,
+        baseline_champ_ids=baseline_champ,
+    )
+    shap = res["shapley"]
+    probs = res["win_prob"]
+    assert shap.shape == (n, 10)
+    assert np.all(np.isfinite(shap))
+    eff_error = np.abs(shap.sum(axis=1) - (probs - 0.5))
+    assert float(eff_error.max()) < 1e-5
+    full_probs = predict_edge_graph_probs(
+        model, x.numpy(), role.numpy(), champ.numpy(), edge.numpy(), device="cpu", batch_size=2
+    )
+    assert np.allclose(probs, full_probs, atol=1e-5)
+
+
+# ---------------------------------------------------------------------------
+# 17. Public module paths graph_cf / student_export + torch-free NumPy parity
+# ---------------------------------------------------------------------------
+
+
+def test_graph_cf_and_student_export_modules():
+    assert GraphCFSetModel is SetTransformerCF
+    assert GraphCFEdgeModel is EdgeBiasedGraphTransformer
+    assert graph_cf_build_graph_tensors is build_graph_tensors
+    source = (ROOT / "src" / "models_nn" / "student_export.py").read_text(encoding="utf-8")
+    assert "import torch" not in source and "from torch" not in source
+
+    torch.manual_seed(37)
+    rng = np.random.default_rng(37)
+    n_features = 7
+    names = [f"f{i}" for i in range(n_features)]
+    model = TinyMLP(n_features, hidden_dims=(10, 5), activation="relu").eval()
+    preproc = {
+        "median": rng.normal(size=n_features).astype(np.float32),
+        "mean": rng.normal(size=n_features).astype(np.float32),
+        "scale": (0.5 + rng.random(n_features)).astype(np.float32),
+    }
+    params = json.loads(
+        json.dumps(
+            export_tiny_mlp_params(model, preproc, names, extra={"y_mean": 55.0, "y_scale": 12.0})
+        )
+    )
+    x = rng.normal(size=(11, n_features)).astype(np.float32)
+    x[1, 3] = np.nan
+    y_export = export_predict_with_denorm(params, x)
+    y_mlp = predict_student_mlp_with_denorm(params, x)
+    y_torch = predict_tiny_mlp_torch(params, x, device="cpu") * 12.0 + 55.0
+    assert np.allclose(y_export, y_mlp, atol=1e-5)
+    assert np.allclose(y_export, y_torch, atol=1e-4)
+    assert np.allclose(
+        export_predict_tiny_mlp_numpy(params, x),
+        predict_tiny_mlp_numpy(params, x),
+        atol=1e-6,
+    )
+    latency = export_benchmark_numpy_inference(params, x[:1], repeats=50)
+    assert latency < 1.0
+
+
+# ---------------------------------------------------------------------------
+# 18. Teacher scaling 0..100 (~56), honesty thresholds, Pareto front, <22m slice
+# ---------------------------------------------------------------------------
+
+
+def test_teacher_scaling_pareto_and_short_match_slice():
+    z_val = np.linspace(-2.5, 2.5, 200, dtype=np.float32)
+    scaler = fit_teacher_score_scaler(z_val)
+    scaled = apply_teacher_score_scaler(z_val, scaler)
+    assert float(scaled.min()) >= 0.0 and float(scaled.max()) <= 100.0
+    assert abs(float(scaled.mean()) - 56.0) < 0.5
+    assert np.all(np.diff(scaled) >= -1e-6)
+    # Constant scores do not crash.
+    const_scaler = fit_teacher_score_scaler(np.ones(10, dtype=np.float32))
+    assert np.allclose(apply_teacher_score_scaler(np.ones(3), const_scaler), 56.0)
+
+    # Honesty thresholds follow the Stage 3 target profile.
+    assert DEFAULT_TEACHER_CONTROLS["min_rank_spearman"] == pytest.approx(0.55)
+    assert DEFAULT_TEACHER_CONTROLS["min_player_rank_spearman"] == pytest.approx(0.88)
+    assert DEFAULT_TEACHER_CONTROLS["min_on_role_split_half_r"] == pytest.approx(0.80)
+    assert DEFAULT_TEACHER_CONTROLS["min_within_player_win_auc"] == pytest.approx(0.80)
+    assert DEFAULT_TEACHER_CONTROLS["max_abs_within_tier_teammate_corr"] <= 0.25
+    good = {
+        "val_rank_spearman": 0.60,
+        "val_adjacent_tier_auc": 0.56,
+        "val_win_auc": 0.80,
+        "val_within_tier_teammate_corr": 0.15,
+        "within_player_win_auc": 0.85,
+        "on_role_split_half_r": 0.90,
+        "player_rank_spearman": 0.91,
+        "split_half_r": 0.90,
+    }
+    assert check_teacher_controls(good)["all_passed"] is True
+    bad = dict(good, val_within_tier_teammate_corr=0.30)
+    assert check_teacher_controls(bad)["all_passed"] is False
+
+    row_a = dict(good, weights={"graph": 0.5, "vaep": 0.25, "skill": 0.25})
+    row_b = dict(good, val_rank_spearman=0.65, val_within_tier_teammate_corr=0.20, weights={"graph": 1.0})
+    row_c = dict(good, val_rank_spearman=0.50, val_within_tier_teammate_corr=0.25, weights={"vaep": 1.0})
+    front = compute_teacher_pareto_front([row_a, row_b, row_c])
+    assert len(front) == 2
+    assert all(r["val_rank_spearman"] >= 0.60 for r in front)
+
+    # Short-match slice (duration < 22m = 1320s).
+    rows = []
+    for mi, (mid, dur) in enumerate((("MS", 1000.0), ("ML", 2000.0))):
+        for node in range(10):
+            side_win = 1.0 if (mi == 0 and node < 5) or (mi == 1 and node >= 5) else 0.0
+            rows.append(
+                {
+                    "match_id": mid,
+                    "player_id": f"{mid}_{node}",
+                    "team_id": 100 if node < 5 else 200,
+                    "position": ROLE_ORDER[node % 5],
+                    "win": side_win,
+                    "tier_label": "Gold",
+                    "player_rank": 4.0,
+                    "duration_seconds": dur,
+                }
+            )
+    frame = pd.DataFrame(rows)
+    idx = frame[frame["match_id"] == "MS"].index.to_numpy()
+    scores = frame.iloc[idx]["win"].to_numpy() + 0.1 * np.arange(len(idx))
+    win_prob = np.clip(scores, 0.05, 0.95)
+    out = short_match_slice_metrics(frame, np.arange(len(frame)), np.r_[scores, np.zeros(len(frame) - len(idx))], max_duration_sec=1320.0)
+    assert out["n_matches"] == 1 and out["n_rows"] == 10
+    assert out["mean_score"] is not None
+    out2 = short_match_slice_metrics(frame, idx, scores, win_prob=win_prob)
+    assert out2["n_matches"] == 1
+    assert out2["win_roc_auc"] == pytest.approx(1.0)

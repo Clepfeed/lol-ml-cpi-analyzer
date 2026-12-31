@@ -223,7 +223,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
         paths["frames"], paths["events"], all_matches
     )
     attrs_table = build_champion_attribute_table(frame)
-    base_cols = graph_feature_columns()
+    base_cols = graph_feature_columns(frame)
     champion_vocab = build_champion_vocab(frame.iloc[train_idx])
     print(
         f"[03b] features: {len(base_cols)} clean/early/process + {len(attrs_table.columns)} DataDragon attrs; "
@@ -252,6 +252,23 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
     x_std = {k: transform_node_features(gt.x, normalizer) for k, gt in gts.items()}
     n_champs = len(champion_vocab) + 1
     pools = build_replacement_pools(x_std["train"], gts["train"].role_ids, gts["train"].champ_ids)
+    # Role baselines from AFK-clean train for Shapley coalitions: inactive slots
+    # are real role-average profiles (not arbitrary zeros).
+    _tr_roles = gts["train"].role_ids.reshape(-1)
+    _tr_x = x_std["train"].reshape(-1, x_std["train"].shape[-1])
+    _tr_champ = gts["train"].champ_ids.reshape(-1)
+    baseline_x = np.stack(
+        [
+            _tr_x[_tr_roles == r].mean(axis=0) if int((_tr_roles == r).sum()) > 0 else np.zeros(_tr_x.shape[-1], dtype=np.float32)
+            for r in range(5)
+        ]
+    ).astype(np.float32)
+    baseline_champ = np.zeros(5, dtype=np.int64)
+    for r in range(5):
+        vals = _tr_champ[_tr_roles == r]
+        if len(vals):
+            uniq, counts = np.unique(vals, return_counts=True)
+            baseline_champ[r] = int(uniq[int(np.argmax(counts))])
     write_json(
         artifacts_dir / "03b_preprocess.json",
         {
@@ -266,7 +283,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
                 "kills": "directed CHAMPION_KILL actor->victim counts (log1p forward/backward)",
                 "assists": "symmetric actor<->assister and assister<->assister collaboration counts (log1p)",
                 "lane_opponent": "same role opposite team indicator 1/0",
-                "proximity_0_15": "share of minutes 1..15 with pairwise distance <= 2500 map units",
+                "proximity_2_14": "share of minutes 2..14 with pairwise distance <= 2500 map units",
             },
         },
     )
@@ -321,7 +338,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
         records = build_prediction_records(
             frame,
             model_name,
-            {"val": val_idx, "test": test_idx, "stability": stab_idx},
+            {"train": train_idx, "val": val_idx, "test": test_idx, "stability": stab_idx},
             scores_map,
             extra_columns={**extra_cols, "win_prob": win_probs},
         )
@@ -428,7 +445,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
     set_model = set_res["model"]
     set_cf: dict[str, dict[str, np.ndarray]] = {}
     set_probs: dict[str, np.ndarray] = {}
-    for split_name in ("val", "test", "stability"):
+    for split_name in ("train", "val", "test", "stability"):
         gt = gts[split_name]
         set_cf[split_name] = compute_cf_impacts(
             set_model,
@@ -444,7 +461,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
     set_scores_main: dict[str, np.ndarray] = {}
     set_scores_logit: dict[str, np.ndarray] = {}
     set_win: dict[str, np.ndarray] = {}
-    for split_name, idx in (("val", val_idx), ("test", test_idx), ("stability", stab_idx)):
+    for split_name, idx in (("train", train_idx), ("val", val_idx), ("test", test_idx), ("stability", stab_idx)):
         gt = gts[split_name]
         set_scores_main[split_name] = _map_graph_scores(len(frame), gt.node_row_pos, set_cf[split_name]["cf_prob_impact"], idx)
         set_scores_logit[split_name] = _map_graph_scores(len(frame), gt.node_row_pos, set_cf[split_name]["cf_logit_impact"], idx)
@@ -459,7 +476,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
             "n_features": int(x_std["train"].shape[-1]),
             "clean_early_process_numeric": list(GRAPH_FEATURE_NUMERIC),
             "champion_attributes": champion_attribute_columns(),
-            "champion_embedding": {"vocab": int(n_champs), "dim": 16, "dropout": 0.2, "regularized_weight_decay": 1e-4},
+            "champion_embedding": {"vocab": int(n_champs), "dim": 12, "dropout": 0.15, "regularized_weight_decay": 1e-4},
             "role_order": list(ROLE_ORDER),
             "excluded": "team totals, tier/tier_numeric, outcome proxies",
         },
@@ -539,7 +556,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
     shap_raw: dict[str, np.ndarray] = {}
     shap_probs: dict[str, np.ndarray] = {}
     chunk_m = 16 if not smoke else 8
-    for split_name in ("val", "test", "stability"):
+    for split_name in ("train", "val", "test", "stability"):
         gt = gts[split_name]
         print(f"[03b] Monte-Carlo Shapley ({split_name}, M={shapley_m}, N={gt.n_matches})...")
         res_shap = monte_carlo_shapley(
@@ -552,6 +569,8 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
             seed=int(args.seed) + 23,
             device=device,
             chunk_matches=chunk_m,
+            baseline_x=baseline_x,
+            baseline_champ_ids=baseline_champ,
         )
         shap_raw[split_name] = res_shap["shapley"]
         shap_probs[split_name] = res_shap["win_prob"]
@@ -559,7 +578,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
     edge_scores_team: dict[str, np.ndarray] = {}
     edge_win: dict[str, np.ndarray] = {}
     edge_eff_errors: dict[str, float] = {}
-    for split_name, idx in (("val", val_idx), ("test", test_idx), ("stability", stab_idx)):
+    for split_name, idx in (("train", train_idx), ("val", val_idx), ("test", test_idx), ("stability", stab_idx)):
         gt = gts[split_name]
         raw = shap_raw[split_name]
         signs = np.concatenate([np.ones(5), -np.ones(5)]).astype(np.float32)
@@ -579,7 +598,7 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
             "n_features": int(x_std["train"].shape[-1]),
             "clean_early_process_numeric": list(GRAPH_FEATURE_NUMERIC),
             "champion_attributes": champion_attribute_columns(),
-            "champion_embedding": {"vocab": int(n_champs), "dim": 16, "dropout": 0.2, "regularized_weight_decay": 1e-4},
+            "champion_embedding": {"vocab": int(n_champs), "dim": 12, "dropout": 0.15, "regularized_weight_decay": 1e-4},
             "role_order": list(ROLE_ORDER),
             "excluded": "team totals, tier/tier_numeric, outcome proxies",
         },
@@ -589,13 +608,13 @@ def run_experiment(args: argparse.Namespace) -> dict[str, Any]:
             "kills": "CHAMPION_KILL actor->victim directed counts (log1p forward/backward)",
             "assists": "symmetric collaboration counts actor<->assister and assister<->assister (log1p)",
             "lane_opponent": "same role opposite team 1/0",
-            "proximity_0_15": "share of minutes 1..15 with distance <= 2500 map units",
+            "proximity_2_14": "share of minutes 2..14 with distance <= 2500 map units",
         },
         "graph_attention": "attention logits += edge_bias(E_ij); messages = v_j + edge_value(E_ij)",
         "shapley": {
             "estimator": "Monte-Carlo permutation sampling",
             "M_permutations": int(shapley_m),
-            "coalition_value": "P(Blue Win | only coalition nodes active); v(empty)=0.5",
+            "coalition_value": "P(Blue Win | active players real, inactive slots = AFK-clean train role-baseline profile); v(empty)=0.5",
             "efficiency_identity": "sum_i phi_i = P(Blue Win) - 0.5",
             "max_abs_efficiency_error": edge_eff_errors,
         },

@@ -5,9 +5,10 @@ and ``timeline_events`` (CHAMPION_KILL / ELITE_MONSTER_KILL / BUILDING_KILL).
 
 Output is a :class:`TemporalData` bundle with, per match:
 
-* ``states`` ``(N, T, 53)`` -- minute state ``S_t``: per-role blue-red diffs of
-  gold/xp/cs/level, objective diffs (dragons/barons/heralds/voidgrubs/towers/
-  inhibs), deaths and shutdown bounty in minute ``t``, event counts, and local
+* ``states`` ``(N, T, 58)`` -- minute state ``S_t``: per-role blue-red diffs of
+  gold/xp/cs/level (20), total team diffs (4), objective diffs
+  (dragons/barons/heralds/voidgrubs/towers/inhibs, 6), game time ``t / 30.0``,
+  deaths and shutdown bounty in minute ``t``, event counts, and local
   per-role gold/xp growth (used for quiet-minute VAEP attribution);
 * ``event_features`` ``(N, E, 16)`` and continuous event times in minutes;
 * ``events_long`` with exact participant node indices for attribution.
@@ -61,12 +62,17 @@ STATE_FEATURE_NAMES: tuple[str, ...] = (
     *[f"xp_diff_{role}" for role in ("TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT")],
     *[f"cs_diff_{role}" for role in ("TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT")],
     *[f"level_diff_{role}" for role in ("TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT")],
+    "team_total_gold_diff",
+    "team_total_xp_diff",
+    "team_total_cs_diff",
+    "team_total_level_diff",
     "obj_dragons_diff",
     "obj_barons_diff",
     "obj_heralds_diff",
     "obj_grubs_diff",
     "obj_towers_diff",
     "obj_inhibs_diff",
+    "game_time_t_30",
     "blue_deaths_minute",
     "red_deaths_minute",
     "blue_shutdown_bounty_minute",
@@ -79,7 +85,7 @@ STATE_FEATURE_NAMES: tuple[str, ...] = (
     *[f"blue_xp_growth_{role}" for role in ("TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT")],
     *[f"red_xp_growth_{role}" for role in ("TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT")],
 )
-STATE_DIM: int = len(STATE_FEATURE_NAMES)  # 53
+STATE_DIM: int = len(STATE_FEATURE_NAMES)  # 58
 EVENT_FEATURE_DIM: int = len(EVENT_FEATURE_NAMES)  # 16
 
 STATE_SLICES: dict[str, slice] = {
@@ -87,16 +93,18 @@ STATE_SLICES: dict[str, slice] = {
     "xp_diff": slice(5, 10),
     "cs_diff": slice(10, 15),
     "level_diff": slice(15, 20),
-    "objectives": slice(20, 26),
-    "blue_deaths": slice(26, 27),
-    "red_deaths": slice(27, 28),
-    "blue_shutdown": slice(28, 29),
-    "red_shutdown": slice(29, 30),
-    "event_counts": slice(30, 33),
-    "blue_gold_growth": slice(33, 38),
-    "red_gold_growth": slice(38, 43),
-    "blue_xp_growth": slice(43, 48),
-    "red_xp_growth": slice(48, 53),
+    "team_total_diffs": slice(20, 24),
+    "objectives": slice(24, 30),
+    "game_time_t_30": slice(30, 31),
+    "blue_deaths": slice(31, 32),
+    "red_deaths": slice(32, 33),
+    "blue_shutdown": slice(33, 34),
+    "red_shutdown": slice(34, 35),
+    "event_counts": slice(35, 38),
+    "blue_gold_growth": slice(38, 43),
+    "red_gold_growth": slice(43, 48),
+    "blue_xp_growth": slice(48, 53),
+    "red_xp_growth": slice(53, 58),
 }
 
 EVENT_LONG_COLUMNS: list[str] = [
@@ -121,7 +129,7 @@ EVENT_LONG_COLUMNS: list[str] = [
 @dataclass
 class TemporalData:
     match_ids: list[str]
-    states: np.ndarray  # (N, T, 53) float32
+    states: np.ndarray  # (N, T, 58) float32
     state_times: np.ndarray  # (N, T) float32 minutes
     state_mask: np.ndarray  # (N, T) bool
     event_features: np.ndarray  # (N, E, 16) float32
@@ -350,10 +358,19 @@ def build_temporal_arrays(
     states[:, :, 5:10] = (xp[:, :, 0:5] - xp[:, :, 5:10]) / 1000.0
     states[:, :, 10:15] = (cs[:, :, 0:5] - cs[:, :, 5:10]) / 10.0
     states[:, :, 15:20] = (level[:, :, 0:5] - level[:, :, 5:10]) / 3.0
-    states[:, :, 33:38] = growth(gold[:, :, 0:5]) / 1000.0
-    states[:, :, 38:43] = growth(gold[:, :, 5:10]) / 1000.0
-    states[:, :, 43:48] = growth(xp[:, :, 0:5]) / 1000.0
-    states[:, :, 48:53] = growth(xp[:, :, 5:10]) / 1000.0
+    # Total team diffs (sum across the 5 roles; blue - red).
+    states[:, :, 20] = (gold[:, :, 0:5].sum(axis=-1) - gold[:, :, 5:10].sum(axis=-1)) / 5000.0
+    states[:, :, 21] = (xp[:, :, 0:5].sum(axis=-1) - xp[:, :, 5:10].sum(axis=-1)) / 5000.0
+    states[:, :, 22] = (cs[:, :, 0:5].sum(axis=-1) - cs[:, :, 5:10].sum(axis=-1)) / 50.0
+    states[:, :, 23] = (level[:, :, 0:5].sum(axis=-1) - level[:, :, 5:10].sum(axis=-1)) / 15.0
+    # Game time t / 30 (strictly causal: a function of the step index only).
+    states[:, :, 30] = np.broadcast_to(
+        (np.arange(t_max, dtype=np.float32) / 30.0)[None, :], (n_matches, t_max)
+    )
+    states[:, :, 38:43] = growth(gold[:, :, 0:5]) / 1000.0
+    states[:, :, 43:48] = growth(gold[:, :, 5:10]) / 1000.0
+    states[:, :, 48:53] = growth(xp[:, :, 0:5]) / 1000.0
+    states[:, :, 53:58] = growth(xp[:, :, 5:10]) / 1000.0
 
     obj_cols = (
         "team_dragons",
@@ -373,7 +390,7 @@ def build_temporal_arrays(
         for team in (0, 1):
             arr[:, :, team] = _forward_fill_time(arr[:, :, team : team + 1])[:, :, 0]
         arr = np.nan_to_num(arr, nan=0.0)
-        states[:, :, 20 + k] = (arr[:, :, 0] - arr[:, :, 1]) / 10.0
+        states[:, :, 24 + k] = (arr[:, :, 0] - arr[:, :, 1]) / 10.0
 
     # ---- events ----------------------------------------------------------
     ev = _empty_events(events)
@@ -520,13 +537,13 @@ def build_temporal_arrays(
                 elite_count[m, t] += 1.0
             elif typ == "BUILDING_KILL":
                 building_count[m, t] += 1.0
-        states[:, :, 26] = blue_deaths
-        states[:, :, 27] = red_deaths
-        states[:, :, 28] = blue_shutdown / 1000.0
-        states[:, :, 29] = red_shutdown / 1000.0
-        states[:, :, 30] = np.log1p(kill_count)
-        states[:, :, 31] = np.log1p(elite_count)
-        states[:, :, 32] = np.log1p(building_count)
+        states[:, :, 31] = blue_deaths
+        states[:, :, 32] = red_deaths
+        states[:, :, 33] = blue_shutdown / 1000.0
+        states[:, :, 34] = red_shutdown / 1000.0
+        states[:, :, 35] = np.log1p(kill_count)
+        states[:, :, 36] = np.log1p(elite_count)
+        states[:, :, 37] = np.log1p(building_count)
 
         if keep_event_records:
             events_long = pd.DataFrame(
@@ -710,16 +727,16 @@ def quiet_role_shares(state_t: np.ndarray, state_prev: np.ndarray) -> tuple[np.n
     ``state_t`` / ``state_prev`` are single state vectors of length ``STATE_DIM``.
     Falls back to uniform 0.2 when no local growth is present.
     """
-    blue_g = np.maximum(state_t[33:38], 0.0) + 0.1 * np.maximum(state_t[43:48], 0.0)
-    red_g = np.maximum(state_t[38:43], 0.0) + 0.1 * np.maximum(state_t[48:53], 0.0)
+    bg = STATE_SLICES["blue_gold_growth"]
+    rg = STATE_SLICES["red_gold_growth"]
+    bx = STATE_SLICES["blue_xp_growth"]
+    rx = STATE_SLICES["red_xp_growth"]
+    blue_g = np.maximum(state_t[bg], 0.0) + 0.1 * np.maximum(state_t[bx], 0.0)
+    red_g = np.maximum(state_t[rg], 0.0) + 0.1 * np.maximum(state_t[rx], 0.0)
     # Prefer the actual minute delta if the stored growth is absent.
     if float(blue_g.sum()) <= 1e-9 and float(red_g.sum()) <= 1e-9:
-        bdiff = np.maximum(
-            state_t[33:38] - state_prev[33:38], 0.0
-        )
-        rdiff = np.maximum(
-            state_t[38:43] - state_prev[38:43], 0.0
-        )
+        bdiff = np.maximum(state_t[bg] - state_prev[bg], 0.0)
+        rdiff = np.maximum(state_t[rg] - state_prev[rg], 0.0)
         blue_g = blue_g + bdiff
         red_g = red_g + rdiff
 

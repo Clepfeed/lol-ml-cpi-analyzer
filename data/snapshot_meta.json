@@ -1,6 +1,6 @@
 {
-  "timestamp": "2026-12-27T19:05:26Z",
-  "snapshot_timestamp": "2026-12-27T19:05:26Z",
+  "timestamp": "2026-12-31T22:05:07Z",
+  "snapshot_timestamp": "2026-12-31T22:05:07Z",
   "source_db": "E:\\Code\\Python\\LoL\\lol_datataker\\data\\raw\\euw1\\raw_cache.sqlite",
   "output_dir": "E:\\Code\\Python\\LoL\\lol_datataker\\data\\processed\\euw1",
   "total_matches": 19997,

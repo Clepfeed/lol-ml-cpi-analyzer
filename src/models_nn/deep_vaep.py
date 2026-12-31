@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import time
+from pathlib import Path
 from typing import Any, Callable, Sequence
 
 import numpy as np
@@ -387,17 +388,29 @@ def compute_vaep_attribution_from_minute_probs(
     probs: np.ndarray,
     *,
     early_minute: int = 15,
+    play_threshold: float = 1e-3,
 ) -> dict[str, np.ndarray]:
     """Attribute calibrated minute ``delta_P_t`` to the 10 player nodes.
 
-    Returns arrays ``net`` / ``early_15`` / ``mid_late`` of shape ``(N, 10)``.
-    Player value is the change in their own team's win probability; within a
-    team shares sum to 1 every minute (events first, quiet growth otherwise).
+    Returns arrays of shape ``(N, 10)``:
+
+    * ``net`` / ``early_15`` / ``mid_late`` -- own-team win-probability
+      contributions (blue: +delta, red: -delta);
+    * ``positive_plays`` -- count of minutes with own-team contribution
+      ``> play_threshold`` (clutch kills/objectives/local growth);
+    * ``blunders`` -- count of minutes with own-team contribution
+      ``< -play_threshold`` (thrown shutdowns/objectives/lane losses).
+
+    Within a team shares sum to 1 every minute (event participants first,
+    quiet minutes: local per-role gold/xp growth, normalised inside team so a
+    passive teammate never receives someone else's snowball).
     """
     n, t_max = probs.shape
     net = np.zeros((n, 10), dtype=np.float32)
     early = np.zeros((n, 10), dtype=np.float32)
     late = np.zeros((n, 10), dtype=np.float32)
+    positive_plays = np.zeros((n, 10), dtype=np.float32)
+    blunders = np.zeros((n, 10), dtype=np.float32)
     grouped = _events_by_match_minute(data.events_long)
     mask = np.asarray(data.state_mask, dtype=bool)
     probs = np.asarray(probs, dtype=np.float32)
@@ -438,11 +451,19 @@ def compute_vaep_attribution_from_minute_probs(
                 share_red = q_red
             contrib = np.concatenate([delta * share_blue, -delta * share_red]).astype(np.float32)
             net[m] += contrib
+            positive_plays[m] += (contrib > float(play_threshold)).astype(np.float32)
+            blunders[m] += (contrib < -float(play_threshold)).astype(np.float32)
             if t <= int(early_minute):
                 early[m] += contrib
             else:
                 late[m] += contrib
-    return {"net": net, "early_15": early, "mid_late": late}
+    return {
+        "net": net,
+        "early_15": early,
+        "mid_late": late,
+        "positive_plays": positive_plays,
+        "blunders": blunders,
+    }
 
 
 def compute_vaep_attribution(
@@ -623,11 +644,26 @@ def build_gru_eval_bar_examples(
         values = np.asarray(probs[m], dtype=np.float32)[mask]
         order = np.argsort(times, kind="mergesort")
         timeline = pd.DataFrame({"minute": times[order], "win_prob": values[order]})
+        events = list(select_eval_bar_events(data.events_long, m))
+        # Annotate the biggest adverse probability swing as a "Blunder".
+        if len(values) >= 2:
+            deltas = np.diff(values[order])
+            worst = int(np.argmin(deltas))
+            if float(deltas[worst]) < -0.03:
+                bad_team = "blue" if float(deltas[worst]) < 0 else "red"
+                events.append(
+                    {
+                        "minute": float(times[order][worst + 1]),
+                        "label": "Blunder",
+                        "team": bad_team,
+                    }
+                )
+                events.sort(key=lambda e: e["minute"])
         examples.append(
             {
                 "title": f"{title_prefix} · {data.match_ids[m]} (y={int(round(float(data.y[m])))})",
                 "timeline": timeline,
-                "events": select_eval_bar_events(data.events_long, m),
+                "events": events,
             }
         )
     return examples

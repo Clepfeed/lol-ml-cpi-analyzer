@@ -100,8 +100,8 @@ class EdgeBiasedGraphTransformer(nn.Module):
         n_layers: int = 2,
         dropout: float = 0.1,
         role_dim: int = 8,
-        champ_dim: int = 16,
-        champ_dropout: float = 0.2,
+        champ_dim: int = 12,
+        champ_dropout: float = 0.15,
     ) -> None:
         super().__init__()
         self.n_features = int(n_features)
@@ -251,8 +251,20 @@ def monte_carlo_shapley(
     device: str | torch.device = "auto",
     chunk_matches: int = 32,
     max_coalition_batch: int = 8192,
+    baseline_x: np.ndarray | None = None,
+    baseline_champ_ids: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
     """Monte-Carlo Shapley values for 10 players (M random permutations).
+
+    Two coalition value conventions are supported:
+
+    * **masked** (``baseline_x is None``) -- inactive nodes are zeroed and
+      excluded from attention keys / team pooling; ``v(empty) = 0.5``.
+    * **role-baseline** (``baseline_x`` shape ``(5, F)`` per role or
+      ``(10, F)`` per node, sampled/averaged from AFK-clean ``train``) --
+      inactive slots are filled with the role baseline profile while all 10
+      nodes remain in the graph; the first marginal telescopes from
+      ``v(empty) = 0.5`` to ``v(full) = P(Blue Win)``.
 
     Returns ``shapley`` ``(N, 10)`` and ``win_prob`` ``(N,)`` (P(Blue Win)).
     Efficiency: ``shapley.sum(axis=1) == win_prob - 0.5`` exactly (up to fp32).
@@ -269,6 +281,17 @@ def monte_carlo_shapley(
     m_perm = int(m_permutations)
     if m_perm < 1:
         raise ValueError("m_permutations must be >= 1")
+    use_baseline = baseline_x is not None
+    base_x_arr = None
+    base_champ_arr = None
+    if use_baseline:
+        base_x_arr = np.asarray(baseline_x, dtype=np.float32)
+        if base_x_arr.shape[0] not in (5, 10) or base_x_arr.shape[-1] != x.shape[-1]:
+            raise ValueError("baseline_x must have shape (5, F) or (10, F)")
+        if baseline_champ_ids is not None:
+            base_champ_arr = np.asarray(baseline_champ_ids, dtype=np.int64).reshape(-1)
+        else:
+            base_champ_arr = np.zeros(10, dtype=np.int64)
     rng = np.random.default_rng(int(seed))
     perms = [rng.permutation(10).astype(np.int64) for _ in range(m_perm)]
     masks = np.zeros((m_perm, 10, 10), dtype=bool)
@@ -293,6 +316,20 @@ def monte_carlo_shapley(
             r_c = torch.as_tensor(role_ids[start:end], dtype=torch.long, device=dev)
             c_c = torch.as_tensor(champ_ids[start:end], dtype=torch.long, device=dev)
             e_c = torch.as_tensor(edge_feats[start:end], dtype=torch.float32, device=dev)
+            # Inactive slots for the role-baseline convention.
+            if use_baseline:
+                if base_x_arr.shape[0] == 5:
+                    bx = torch.as_tensor(base_x_arr, dtype=torch.float32, device=dev)[r_c]
+                else:
+                    bx = torch.as_tensor(base_x_arr, dtype=torch.float32, device=dev)[
+                        torch.arange(10, device=dev)
+                    ].unsqueeze(0).expand(b, -1, -1)
+                if base_champ_arr.shape[0] == 5:
+                    bc_t = torch.as_tensor(base_champ_arr, dtype=torch.long, device=dev)
+                    bc = bc_t[r_c]
+                else:
+                    bc_t = torch.as_tensor(base_champ_arr, dtype=torch.long, device=dev)
+                    bc = bc_t[torch.arange(10, device=dev) % bc_t.shape[0]].unsqueeze(0).expand(b, -1)
             # Evaluate coalitions in sub-chunks to respect max_coalition_batch.
             step_chunk = max(1, int(max_coalition_batch) // max(b, 1))
             probs_steps = torch.zeros((b, k_steps), dtype=torch.float32, device=dev)
@@ -305,10 +342,19 @@ def monte_carlo_shapley(
                 e_rep = e_c[:, None].expand(b, kk, 10, 10, edge_feats.shape[-1]).reshape(
                     b * kk, 10, 10, -1
                 )
-                m_rep = torch.as_tensor(
+                mask_b = torch.as_tensor(
                     masks_flat[s0:s1], dtype=torch.bool, device=dev
-                )[None, :, :].expand(b, kk, 10).reshape(b * kk, 10)
-                logits = model(x_rep, r_rep, c_rep, e_rep, m_rep)
+                )[None, :, :].expand(b, kk, 10)
+                if use_baseline:
+                    m_flat = mask_b.reshape(b * kk, 10, 1)
+                    x_base = bx[:, None].expand(b, kk, 10, x.shape[-1]).reshape(b * kk, 10, -1)
+                    c_base = bc[:, None].expand(b, kk, 10).reshape(b * kk, 10)
+                    x_mix = torch.where(m_flat, x_rep, x_base)
+                    c_mix = torch.where(mask_b.reshape(b * kk, 10), c_rep, c_base)
+                    logits = model(x_mix, r_rep, c_mix, e_rep, None)
+                else:
+                    m_rep = mask_b.reshape(b * kk, 10)
+                    logits = model(x_rep, r_rep, c_rep, e_rep, m_rep)
                 probs_steps[:, s0:s1] = torch.sigmoid(logits).reshape(b, kk)
             probs = probs_steps.reshape(b, m_perm, 10)
             prev = torch.cat(

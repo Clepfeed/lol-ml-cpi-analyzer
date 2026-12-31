@@ -477,6 +477,75 @@ CLEAN_INDIVIDUAL_EARLY_FEATURES: tuple[str, ...] = (
     *CLEAN_INDIVIDUAL_EARLY_NUMERIC,
     *CLEAN_INDIVIDUAL_CATEGORICAL,
 )
+# Stage 3 macro / process candidates ("15+" behavioral aggregates).
+# They are OPTIONAL: every Stage 3 feature builder checks dynamically whether
+# a column is present in ``player_match.parquet`` and silently skips missing
+# ones (safe fallback for older snapshots).  All of them are per-player
+# individual/process metrics, never team sums or end-of-game outcome proxies.
+STAGE3_MACRO_CANDIDATES: tuple[str, ...] = (
+    "mid_lane_15m_plus_pct",
+    "side_lane_15m_plus_pct",
+    "core_teamfights_presence_pct",
+    "core_teamfights_count",
+    "overextend_fights_skipped_count",
+    "deep_overextend_fights_count",
+    "objective_setup_rate_pct",
+    "objective_setup_total_count",
+    "sup_mid_top_presence_15_pct",
+    "enemy_jg_monsters_stolen",
+    "scuttle_crab_kills",
+    "max_lvl_lead_lane_opp",
+    "early_laning_adv",
+    "laning_adv",
+    "immobilize_and_kill_with_ally",
+    "vision_score_adv_lane_opp",
+    "outnumbered_kills",
+    "kills_on_laners_early_jg",
+    "kills_on_other_lanes_early",
+    "epic_monster_steals",
+    "dead_time_seconds",
+    "opp_cs_during_my_deaths",
+    "opp_gold_during_my_deaths",
+    "recalls_estimated_count",
+    "enemy_half_presence_after_15_pct",
+    "avg_dist_to_nearest_ally_after_15",
+)
+
+
+def available_stage3_macro_features(df: pd.DataFrame | None) -> tuple[str, ...]:
+    """Return Stage 3 macro columns that actually exist (and are numeric).
+
+    Dynamic presence check: any subset (including none) is valid and callers
+    must work with whatever is returned.  This is the single source of truth
+    for optional new macro columns across graph / skill / Student models.
+    """
+    if df is None or not hasattr(df, "columns"):
+        return ()
+    present: list[str] = []
+    for col in STAGE3_MACRO_CANDIDATES:
+        if col not in df.columns:
+            continue
+        try:
+            values = pd.to_numeric(df[col], errors="coerce")
+        except Exception:
+            continue
+        if values.notna().any():
+            present.append(col)
+    return tuple(present)
+
+
+def stage3_macro_feature_names(df: pd.DataFrame | None) -> tuple[str, ...]:
+    """Available macro raw columns + their train-fitted role Z-score twins."""
+    raw = available_stage3_macro_features(df)
+    names: list[str] = list(raw)
+    if df is not None and hasattr(df, "columns"):
+        for col in raw:
+            z = f"{col}_role_z"
+            if z in df.columns:
+                names.append(z)
+    return tuple(names)
+
+
 # Friendly aliases for the early-clean regime.
 EARLY_CLEAN_NUMERIC = CLEAN_INDIVIDUAL_EARLY_NUMERIC
 EARLY_CLEAN_FEATURES = CLEAN_INDIVIDUAL_EARLY_FEATURES
